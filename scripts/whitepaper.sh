@@ -19,6 +19,11 @@
 #                  mean 4's by at least 0.02 nats. (Until 2026-11-28 16:30 this rule used
 #                  the benchmark mean. The first 50M benchmarks came out near chance, so
 #                  it was changed before the mean-8 model was trained.)
+#   ablations:     four 50M variants of LoopMind (docs/next-steps.md) run before the 500M
+#                  runs when runs/whitepaper/ablations-first exists, otherwise last. Run
+#                  first, the variant with the lowest best held-out loss replaces the
+#                  500M LoopMind config if it beats the current choice by at least 0.02
+#                  nats. A variant that fails to train is skipped.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 BIN=${BIN:-./target/release/loopmind}
@@ -220,6 +225,47 @@ with_lr() {
     -e "s|^min_learning_rate = .*|min_learning_rate = $MIN_LR|" "$1" > "$2"
 }
 
+# ablations: train, score, and BLiMP-test each recipe variant. A failure skips that variant
+# instead of stopping the pipeline, so each step runs in a subshell.
+ABLATIONS="statenorm fixed4 fullbptt loop2"
+ablations() {
+  is_done ablations && return 0
+  local name
+  for name in $ABLATIONS; do
+    with_lr "configs/whitepaper/pretrain-50m-abl-$name.toml" "$WP/configs/pretrain-50m-abl-$name.toml"
+    if (train "wp-abl-$name" pretrain "$WP/configs/pretrain-50m-abl-$name.toml" "runs/wp-abl-$name") \
+      && (valloss "wp-abl-$name" "runs/wp-abl-$name" "$DEEP" "$MIX50") \
+      && (bench "wp-abl-$name" "runs/wp-abl-$name" 1,4 --tasks blimp); then
+      report
+    else
+      log "wp-abl-$name: skipped after failures"
+    fi
+  done
+  done_mark ablations
+}
+
+# pick_ablation CURRENT: "name loss" of the variant with the lowest best held-out loss if it
+# beats CURRENT by at least 0.02 nats, else "none loss".
+pick_ablation() {
+  # shellcheck disable=SC2086
+  "$PY" -c '
+import json, sys
+current, names = float(sys.argv[1]), sys.argv[2:]
+best = None
+for name in names:
+    try:
+        loss = min(json.load(open(f"runs/bench/val-wp-abl-{name}.json"))["loss"].values())
+    except (OSError, ValueError):
+        continue
+    if best is None or loss < best[1]:
+        best = (name, loss)
+if best and best[1] <= current - 0.02:
+    print(best[0], best[1])
+else:
+    print("none", best[1] if best else "nan")
+' "$1" $ABLATIONS
+}
+
 DEEP="1,2,4,8,16,32"
 LIMITED=(--limit 1000)
 MIX50=data/prepared-mix50m/pretrain
@@ -275,6 +321,28 @@ report
 # The mean-8 model's benchmarks are for the paper, not the decision, so they run after it.
 bench wp-loop8 runs/wp-loop8 "$DEEP"
 
+# 3b. Recipe ablations before the 500M runs, when asked for. The best variant replaces the
+# 500M LoopMind config if it beats the current choice by at least 0.02 nats.
+if [ -e "$WP/ablations-first" ]; then
+  ablations
+  if ! grep -q '^ABLATION=' "$WP/choices.env"; then
+    case "$LOOP_MODEL" in
+      *model-loop8*) current=$(best_val wp-loop8) ;;
+      *) current=$(best_val wp-loop4) ;;
+    esac
+    pick=$(pick_ablation "$current")
+    name=${pick%% *}
+    printf 'ABLATION=%s\n' "$name" >> "$WP/choices.env"
+    if [ "$name" != none ]; then
+      printf 'LOOP_MODEL=configs/whitepaper/model-%s.toml\n' "$name" >> "$WP/choices.env"
+    fi
+    log "ablations: current best held-out loss $current, best variant $pick; ABLATION=$name"
+  fi
+  # shellcheck disable=SC1091
+  source "$WP/choices.env"
+  report
+fi
+
 # 4. The 500M runs: LoopMind, then the no-recurrence baseline.
 with_lr configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml"
 sed -i -e "s|^model = .*|model = \"$LOOP_MODEL\"|" -e "s|^val_loops = .*|val_loops = [1, 2, 4, 8, 16, 32]|" \
@@ -317,6 +385,10 @@ bench wp-loop4-s7 runs/wp-loop4-s7 1,4,8
 train wp-noloop-s7 pretrain "$WP/configs/pretrain-50m-noloop-s7.toml" runs/wp-noloop-s7
 valloss wp-noloop-s7 runs/wp-noloop-s7 1 "$MIX50"
 bench wp-noloop-s7 runs/wp-noloop-s7 1
+report
+
+# 8. The recipe ablations, if they did not run before the 500M runs.
+ablations
 report
 
 log "all stages done; results in $WP/results.md"
