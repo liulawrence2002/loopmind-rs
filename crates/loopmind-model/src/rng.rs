@@ -26,6 +26,15 @@ impl TrainRng {
         self.state
     }
 
+    /// The training loop count for one sequence under `config`: a clamped Poisson draw, or
+    /// `round(loop_count_mean)` when `fixed_loops` is set. A fixed count draws nothing.
+    pub fn training_loops(&mut self, config: &crate::config::LoopMindConfig) -> usize {
+        if config.fixed_loops {
+            return (config.loop_count_mean.round() as usize).clamp(1, config.loop_count_max);
+        }
+        self.sample_loops(config.loop_count_mean, config.loop_count_max)
+    }
+
     /// Poisson(`mean`) clamped to `1..=max`.
     ///
     /// Clamping 0 up to 1 lifts the mean by about `exp(-mean)`. For mean 4 that is ~0.018.

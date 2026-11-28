@@ -473,7 +473,7 @@ impl PretrainEngine {
         let targets = pair.targets_per_row();
         let config = self.config().clone();
         let mut rng = self.rng.clone();
-        let loops = rng.sample_loops(config.loop_count_mean, config.loop_count_max);
+        let loops = rng.training_loops(&config);
         self.rng = rng;
         let reference_lp = self.reference_logprobs(pair, loops)?;
         let (tokens, mask) = sft_batch(pair, &self.device);

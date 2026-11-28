@@ -45,6 +45,8 @@ pub struct LoopMind {
     pub core: Vec<MoeBlock>,
     pub coda: Vec<DenseBlock>,
     pub final_norm: RmsNorm,
+    /// The state norm of [`LoopMindConfig::state_norm`]. `None` when it is off.
+    pub state_norm: Option<RmsNorm>,
     #[module(skip)]
     pub config: LoopMindConfig,
 }
@@ -69,12 +71,16 @@ impl LoopMind {
             .map(|_| DenseBlock::new(config, device))
             .collect();
         let final_norm = rms_norm(config.d_model, config.rms_norm_eps, device);
+        let state_norm = config
+            .state_norm
+            .then(|| rms_norm(config.d_model, config.rms_norm_eps, device));
         Self {
             embed,
             prelude,
             core,
             coda,
             final_norm,
+            state_norm,
             config: config.clone(),
         }
     }
@@ -103,7 +109,7 @@ impl LoopMind {
         let mut slot_sum: Vec<Vec<f32>> = Vec::new();
         for index in 0..batch {
             let row = tokens.clone().narrow(0, index, 1);
-            let r = rng.sample_loops(self.config.loop_count_mean, self.config.loop_count_max);
+            let r = rng.training_loops(&self.config);
             let out = self.forward_opts(row, r, true, None);
             logits.push(out.logits);
             aux_sum = Some(match aux_sum {
@@ -211,7 +217,7 @@ impl LoopMind {
                     plain.apply_core(plain_state, routes.clone(), &plain_ctx, &plain_fused);
                 plain_aux = Some(add_aux(plain_aux, pass_aux));
                 slot_sum = add_slot_tensors(slot_sum, pass_slots);
-                plain_state = core_out + plain_e.clone();
+                plain_state = plain.inject(core_out, plain_e.clone());
             }
             let tracked_device = e.is_autodiff();
             state = if tracked_device {
@@ -228,10 +234,20 @@ impl LoopMind {
                 self.apply_core(state, force_routes.clone(), ctx, &fused);
             slot_sum = add_slot_tensors(slot_sum, pass_slots);
             aux = Some(add_aux(aux, pass_aux));
-            state = core_out + e.clone();
+            state = self.inject(core_out, e.clone());
         }
         let aux = aux.unwrap_or_else(|| Tensor::<1>::zeros([1], &state.device()));
         (state, aux, slot_sum)
+    }
+
+    /// The state after a pass: the core's output with the prelude state added back, then
+    /// normalized when [`LoopMindConfig::state_norm`] is on.
+    fn inject(&self, core_out: Tensor<3>, e: Tensor<3>) -> Tensor<3> {
+        let state = core_out + e;
+        match &self.state_norm {
+            Some(norm) => norm.forward(state),
+            None => state,
+        }
     }
 
     fn apply_core(
