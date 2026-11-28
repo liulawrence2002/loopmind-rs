@@ -12,3 +12,4 @@
 # Tokenizer training corpus and prepared shards. The trained tokenizer.json is committed.
 /data/
 /runs/
+/target-study

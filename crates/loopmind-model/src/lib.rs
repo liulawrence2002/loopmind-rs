@@ -31,8 +31,8 @@ pub use batches::{pretrain_batch, sft_batch};
 pub use blocks::Mixture;
 pub use config::{ConfigError, LoopMindConfig};
 pub use engine::{
-    ApplyStats, DpoStats, EngineDevice, MicroStats, OptimSettings, Precision, PretrainEngine,
-    SftStats,
+    ApplyStats, DpoStats, EngineDevice, MicroStats, NamedTensor, OptimSettings, Precision,
+    PretrainEngine, SftStats,
 };
 pub use framework::{compiled_backends, framework_name};
 pub use loopmind::{

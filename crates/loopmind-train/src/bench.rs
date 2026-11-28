@@ -216,7 +216,7 @@ pub fn chance(items: &[BenchItem]) -> f64 {
 
 /// Score every row at `loops`, batched by padded width. Each batch is filled to the same
 /// row count with masked-out copies, so a width compiles one kernel shape.
-fn score(
+pub(crate) fn score(
     engine: &PretrainEngine,
     rows: &[ChoiceRow],
     items: usize,

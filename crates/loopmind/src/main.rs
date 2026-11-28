@@ -220,6 +220,48 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
+    /// Weight study: attribute each answer's margin (correct against the strongest wrong
+    /// choice) to every weight, by part of the model. See docs/weight-study.md.
+    StudyAttribute {
+        #[command(flatten)]
+        study: StudyArgs,
+    },
+    /// Weight study: prune, truncate, quantize, binarize, and bit-flip the weights, and
+    /// measure the answers, the held-out loss, and sampled generation.
+    StudyPerturb {
+        #[command(flatten)]
+        study: StudyArgs,
+        /// Prompts taken from the validation split.
+        #[arg(long, default_value_t = 12)]
+        prompts: usize,
+        /// Sampled continuations per prompt.
+        #[arg(long, default_value_t = 3)]
+        seeds_per_prompt: usize,
+        #[arg(long, default_value_t = 24)]
+        prompt_tokens: usize,
+        #[arg(long, default_value_t = 24)]
+        new_tokens: usize,
+        #[arg(long, default_value_t = 0.8)]
+        temperature: f32,
+        /// Validation sequences for the held-out loss.
+        #[arg(long, default_value_t = 8)]
+        val_sequences: usize,
+    },
+    /// Weight study: edit the weights to fix wrong answers, comparing which weights are
+    /// edited, and measure held-out answers, other answers, loss, routing, and sampling.
+    StudyTune {
+        #[command(flatten)]
+        study: StudyArgs,
+        /// Groups whose name contains one of these are tuned (BLiMP groups are
+        /// `blimp/<paradigm>`).
+        #[arg(long, value_delimiter = ',', default_value = "agreement")]
+        targets: Vec<String>,
+        #[arg(long, default_value_t = 6)]
+        rounds: usize,
+        /// Each round's change, as a fraction of the weight matrices' norm.
+        #[arg(long, default_value_t = 0.003)]
+        step: f64,
+    },
     /// Held-out next-token loss of a checkpoint over a packed validation split, at each
     /// loop count.
     ValLoss {
@@ -734,6 +776,77 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 out.display()
             );
         }
+        Command::StudyAttribute { study } => {
+            let out = study.out.clone();
+            let report = loopmind_train::attribute(&study.options()?)?;
+            loopmind_train::write_study(
+                &report,
+                &loopmind_train::attribution_markdown(&report),
+                &out,
+            )?;
+            println!(
+                "attribution over {} items in {:.0}s; report {}",
+                report.items,
+                report.seconds,
+                out.display()
+            );
+        }
+        Command::StudyPerturb {
+            study,
+            prompts,
+            seeds_per_prompt,
+            prompt_tokens,
+            new_tokens,
+            temperature,
+            val_sequences,
+        } => {
+            let out = study.out.clone();
+            let report = loopmind_train::perturb(&loopmind_train::PerturbOptions {
+                study: study.options()?,
+                prompts,
+                seeds_per_prompt,
+                prompt_tokens,
+                new_tokens,
+                temperature,
+                val_sequences,
+            })?;
+            loopmind_train::write_study(&report, &loopmind_train::perturb_markdown(&report), &out)?;
+            println!(
+                "{} perturbations in {:.0}s; report {}",
+                report.results.len(),
+                report.seconds,
+                out.display()
+            );
+        }
+        Command::StudyTune {
+            study,
+            targets,
+            rounds,
+            step,
+        } => {
+            let out = study.out.clone();
+            let report = loopmind_train::tune(&loopmind_train::TuneOptions {
+                perturb: loopmind_train::PerturbOptions {
+                    study: study.options()?,
+                    prompts: 12,
+                    seeds_per_prompt: 3,
+                    prompt_tokens: 24,
+                    new_tokens: 24,
+                    temperature: 0.8,
+                    val_sequences: 8,
+                },
+                targets,
+                rounds,
+                step,
+            })?;
+            loopmind_train::write_study(&report, &loopmind_train::tune_markdown(&report), &out)?;
+            println!(
+                "{} edit scopes in {:.0}s; report {}",
+                report.runs.len(),
+                report.seconds,
+                out.display()
+            );
+        }
         Command::ValLoss {
             checkpoint,
             data_dir,
@@ -889,6 +1002,54 @@ fn load_pretrain_config(
         }
     }
     Ok(config)
+}
+
+/// Arguments the weight studies share.
+#[derive(clap::Args, Debug, Clone)]
+struct StudyArgs {
+    /// Checkpoint directory, or a run directory whose latest.json names one.
+    #[arg(long)]
+    checkpoint: PathBuf,
+    /// Where to write the JSON report. A Markdown copy goes next to it.
+    #[arg(long)]
+    out: PathBuf,
+    #[arg(long, default_value = "data/bench")]
+    bench_dir: PathBuf,
+    /// Benchmark tasks whose items are the answers studied.
+    #[arg(long, value_delimiter = ',', default_value = "blimp")]
+    tasks: Vec<String>,
+    /// Items per task, spread across its groups. 0 takes all.
+    #[arg(long, default_value_t = 670)]
+    limit: usize,
+    /// The loop count the model runs at.
+    #[arg(long, default_value_t = 4)]
+    loops: usize,
+    /// A prepared pretrain directory, for held-out loss and prompts.
+    #[arg(long, default_value = "data/prepared-mix50m/pretrain")]
+    data_dir: PathBuf,
+    #[arg(long, default_value = "tokenizer/tokenizer.json")]
+    tokenizer: PathBuf,
+    /// `cpu`, `cuda`, or `wgpu`.
+    #[arg(long, default_value = "cpu")]
+    device: String,
+    #[arg(long, default_value_t = 0)]
+    seed: u64,
+}
+
+impl StudyArgs {
+    fn options(self) -> Result<loopmind_train::StudyOptions, Box<dyn std::error::Error>> {
+        Ok(loopmind_train::StudyOptions {
+            checkpoint: find_dir(self.checkpoint)?,
+            bench_dir: find_dir(self.bench_dir)?,
+            tasks: self.tasks,
+            limit: self.limit,
+            loops: self.loops,
+            device: self.device,
+            tokenizer: find_file(self.tokenizer)?,
+            data_dir: find_dir(self.data_dir)?,
+            seed: self.seed,
+        })
+    }
 }
 
 /// The directory a config's relative paths resolve from: the nearest ancestor of the
