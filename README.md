@@ -23,6 +23,8 @@ flowchart TB
     fnorm --> logits["Logits, tied head"]
 ```
 
+[docs/architecture.md](docs/architecture.md) explains every design choice in plain language, with diagrams.
+
 One unique stack is four pre-norm transformer layers:
 
 | Stage | Layers | Feed-forward |

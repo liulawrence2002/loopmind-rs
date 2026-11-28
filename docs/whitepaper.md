@@ -27,6 +27,8 @@ The whole pipeline is written in Rust on Burn and trains on a single 8 GB laptop
 
 ## 2. Architecture
 
+[architecture.md](architecture.md) explains each choice below for a general reader: what it is, why it was made, what it costs, and whether this project tested it.
+
 | Stage | Layers | Feed-forward |
 | --- | --- | --- |
 | Prelude | 1 | dense SwiGLU, width 768 |
