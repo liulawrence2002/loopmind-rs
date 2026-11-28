@@ -146,7 +146,17 @@ After 50M tokens the model is at or near chance on everything but BLiMP and, sli
 
 ### 5.2 Looping at equal parameters
 
-**[pending]** LoopMind (mean 4) against no recurrence at 50M tokens: held-out loss, BLiMP, and training speed.
+At 50M tokens, on the full validation split:
+
+| Model | Held-out loss | Training tokens/s |
+| --- | ---: | ---: |
+| LoopMind (mean 4), best `r` (4) | 4.200 | 11,700 |
+| LoopMind (mean 4), `r = 1` | 4.321 | |
+| No recurrence | **4.138** | **25,800** |
+
+With the same parameters and the same tokens, the model without recurrence is 0.062 nats better than LoopMind at its best loop count, and trains 2.2 times faster. It led at every validation from step 200. This is one seed at 5 tokens per parameter; the second seed and the 500M pair test whether it holds. [next-steps.md](next-steps.md) lists the recipe ablations that would separate the idea from its implementation.
+
+**[pending]** BLiMP for the no-recurrence model.
 
 ### 5.3 Shared and unshared depth at equal compute
 

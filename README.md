@@ -23,7 +23,7 @@ flowchart TB
     fnorm --> logits["Logits, tied head"]
 ```
 
-[docs/architecture.md](docs/architecture.md) explains every design choice in plain language, with diagrams.
+[docs/architecture.md](docs/architecture.md) explains every design choice in plain language, with diagrams. [docs/next-steps.md](docs/next-steps.md) sets out what to do if the looped design does not pay off.
 
 One unique stack is four pre-norm transformer layers:
 
