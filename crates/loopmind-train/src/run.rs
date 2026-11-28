@@ -334,6 +334,70 @@ fn validate(
     Ok(losses)
 }
 
+/// Held-out next-token loss of a checkpoint at fixed loop counts.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ValLossReport {
+    pub checkpoint: String,
+    pub sequences: u64,
+    pub tokens: u64,
+    /// `r{loops}` to the mean loss in nats per token.
+    pub loss: BTreeMap<String, f32>,
+}
+
+/// Mean next-token loss over packed validation sequences in `val_dir`, at each loop count.
+///
+/// Sequences come in one fixed seeded order, `batch` at a time, so every checkpoint is
+/// scored on the same ones. `sequences == 0` takes the whole split, rounded down to a
+/// multiple of `batch`.
+pub fn val_loss(
+    checkpoint: &Path,
+    val_dir: &Path,
+    loops: &[usize],
+    sequences: u64,
+    batch: usize,
+    device: &str,
+) -> Result<ValLossReport, TrainError> {
+    let checkpoint = resolve_checkpoint(checkpoint)?;
+    let engine = load_inference(&checkpoint, device)?;
+    let mut loader = PretrainLoader::from_dir(val_dir, 42)?;
+    let batch = batch.max(1);
+    let available = loader.len();
+    let wanted = if sequences == 0 {
+        available
+    } else {
+        sequences.min(available)
+    };
+    let count = wanted / batch as u64;
+    if count == 0 {
+        return Err(TrainError::new(format!(
+            "{} has {available} sequences, fewer than one batch of {batch}",
+            val_dir.display()
+        )));
+    }
+    let mut cursor = EpochCursor::new(42 ^ 0x5A17);
+    let mut batches = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        batches.push(loader.next_batch(batch, &mut cursor)?);
+    }
+    let mut loss = BTreeMap::new();
+    for loops in loops {
+        let mut values = Vec::with_capacity(batches.len());
+        for batch in &batches {
+            values.push(engine.validate(batch, *loops)?);
+        }
+        let value = mean(&values);
+        println!("val-loss r{loops}: {value:.4}");
+        loss.insert(format!("r{loops}"), value);
+    }
+    let total = count * batch as u64;
+    Ok(ValLossReport {
+        checkpoint: checkpoint.display().to_string(),
+        sequences: total,
+        tokens: total * loader.seq_len() as u64,
+        loss,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn save_checkpoint(
     run_dir: &Path,

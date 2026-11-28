@@ -220,6 +220,30 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
+    /// Held-out next-token loss of a checkpoint over a packed validation split, at each
+    /// loop count.
+    ValLoss {
+        /// Checkpoint directory, or a run directory whose latest.json names one.
+        #[arg(long)]
+        checkpoint: PathBuf,
+        /// A prepared pretrain directory; its `val/` shards are scored.
+        #[arg(long)]
+        data_dir: PathBuf,
+        /// Where to write the JSON report.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, value_delimiter = ',', default_value = "1,2,4,8,16")]
+        loops: Vec<usize>,
+        /// Sequences to score, 0 for the whole split.
+        #[arg(long, default_value_t = 0)]
+        sequences: u64,
+        /// Sequences per forward pass.
+        #[arg(long, default_value_t = 8)]
+        batch: usize,
+        /// `cpu`, `cuda`, or `wgpu`.
+        #[arg(long, default_value = "cpu")]
+        device: String,
+    },
     /// Zero-shot benchmarks (data/bench, from python/fetch_benchmarks.py) scored by
     /// log-likelihood at each loop count.
     Bench {
@@ -707,6 +731,34 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 report.recommended.sampling.name,
                 report.recommended.macro_accuracy * 100.0,
                 report.best_nll_loops,
+                out.display()
+            );
+        }
+        Command::ValLoss {
+            checkpoint,
+            data_dir,
+            out,
+            loops,
+            sequences,
+            batch,
+            device,
+        } => {
+            let report = loopmind_train::val_loss(
+                &find_dir(checkpoint)?,
+                &find_dir(data_dir)?.join("val"),
+                &loops,
+                sequences,
+                batch,
+                &device,
+            )?;
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&out, serde_json::to_string_pretty(&report)? + "\n")?;
+            println!(
+                "val-loss over {} sequences ({} tokens); report {}",
+                report.sequences,
+                report.tokens,
                 out.display()
             );
         }

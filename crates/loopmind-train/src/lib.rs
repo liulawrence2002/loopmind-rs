@@ -24,7 +24,10 @@ pub use eval::{
     evaluate, read_report, report_markdown, sampling_named, write_report, BestModel, EvalOptions,
     EvalReport, Sampling, SMOKE_PROMPTS,
 };
-pub use run::{generate, load_inference, pretrain, resolve_checkpoint, RunOverrides, RunSummary};
+pub use run::{
+    generate, load_inference, pretrain, resolve_checkpoint, val_loss, RunOverrides, RunSummary,
+    ValLossReport,
+};
 pub use schedule::learning_rate;
 pub use sft::sft;
 

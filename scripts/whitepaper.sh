@@ -14,8 +14,11 @@
 # Decisions it makes, each written to runs/whitepaper/choices.env:
 #   learning rate: the 50M LoopMind run at 6e-4 or 3e-4, whichever ends with the lower
 #                  validation loss at r = 4.
-#   loop depth:    loop mean 8 replaces mean 4 for the 500M run only if its best benchmark
-#                  mean (over r) beats mean 4's by at least 0.5 points.
+#   loop depth:    loop mean 8 replaces mean 4 for the 500M run only if its best held-out
+#                  loss (over r, on the whole 50M-mix validation split) is lower than
+#                  mean 4's by at least 0.02 nats. (Until 2026-11-28 16:30 this rule used
+#                  the benchmark mean. The first 50M benchmarks came out near chance, so
+#                  it was changed before the mean-8 model was trained.)
 set -u
 cd "$(dirname "$0")/.." || exit 1
 BIN=${BIN:-./target/release/loopmind}
@@ -181,10 +184,34 @@ print(value)
 PY
 }
 
-# best_mean STAGE: the best benchmark mean over loop counts in runs/bench/STAGE.json.
-best_mean() {
-  "$PY" -c 'import json, sys; print(max(json.load(open(sys.argv[1]))["mean"].values()))' \
-    "runs/bench/$1.json"
+# valloss STAGE CHECKPOINT LOOPS DATA [flags]: held-out loss over DATA's validation split,
+# into runs/bench/val-STAGE.json. Leaves val-STAGE.done.
+valloss() {
+  local stage=$1 checkpoint=$2 loops=$3 data=$4
+  shift 4
+  is_done "val-$stage" && return 0
+  local attempt
+  for attempt in 1 2 3; do
+    wait_for_cuda
+    status "held-out loss $stage: $checkpoint at r = $loops"
+    log "$stage: val-loss $checkpoint at r = $loops on $data"
+    if "$BIN" val-loss --checkpoint "$checkpoint" --data-dir "$data" --loops "$loops" \
+      --device cuda --out "runs/bench/val-$stage.json" "$@" >> "$WP/val.log" 2>&1; then
+      log "$stage: $(grep '^val-loss r' "$WP/val.log" | tail -"$(echo "$loops" | tr ',' '\n' | wc -l)" | tr '\n' ' ')"
+      done_mark "val-$stage"
+      return 0
+    fi
+    log "$stage: val-loss failed (attempt $attempt, $WP/val.log)"
+    sleep 60
+  done
+  status "stopped: val-loss $stage failed, see $WP/val.log"
+  exit 1
+}
+
+# best_val STAGE: the lowest held-out loss over loop counts in runs/bench/val-STAGE.json.
+best_val() {
+  "$PY" -c 'import json, sys; print(min(json.load(open(sys.argv[1]))["loss"].values()))' \
+    "runs/bench/val-$1.json"
 }
 
 # with_lr SRC DEST: SRC with the chosen peak and floor learning rates.
@@ -195,6 +222,8 @@ with_lr() {
 
 DEEP="1,2,4,8,16,32"
 LIMITED=(--limit 1000)
+MIX50=data/prepared-mix50m/pretrain
+MIX500=data/prepared-500m/pretrain
 
 # 1. Learning rate, on LoopMind at 50M tokens.
 train wp-loop4 pretrain configs/whitepaper/pretrain-50m-loop4.toml runs/wp-loop4
@@ -215,30 +244,36 @@ report
 
 # 2. The comparison runs at 50M tokens, at the chosen learning rate.
 bench wp-loop4 "$LOOP4_RUN" "$DEEP"
+valloss wp-loop4 "$LOOP4_RUN" "$DEEP" "$MIX50"
 for name in noloop unshared loop8; do
   with_lr "configs/whitepaper/pretrain-50m-$name.toml" "$WP/configs/pretrain-50m-$name.toml"
 done
 train wp-noloop pretrain "$WP/configs/pretrain-50m-noloop.toml" runs/wp-noloop
+valloss wp-noloop runs/wp-noloop 1 "$MIX50"
 bench wp-noloop runs/wp-noloop 1
 train wp-unshared pretrain "$WP/configs/pretrain-50m-unshared.toml" runs/wp-unshared
+valloss wp-unshared runs/wp-unshared 1 "$MIX50"
 bench wp-unshared runs/wp-unshared 1
 train wp-loop8 pretrain "$WP/configs/pretrain-50m-loop8.toml" runs/wp-loop8
-bench wp-loop8 runs/wp-loop8 "$DEEP"
+valloss wp-loop8 runs/wp-loop8 "$DEEP" "$MIX50"
 report
 
-# 3. Loop depth for the 500M run.
+# 3. Loop depth for the 500M run, from held-out loss.
 if ! grep -q '^LOOP_MODEL=' "$WP/choices.env"; then
-  four=$(best_mean wp-loop4)
-  eight=$(best_mean wp-loop8)
-  if "$PY" -c "import sys; sys.exit(0 if float('$eight') >= float('$four') + 0.005 else 1)"; then
+  four=$(best_val wp-loop4)
+  eight=$(best_val wp-loop8)
+  if "$PY" -c "import sys; sys.exit(0 if float('$eight') <= float('$four') - 0.02 else 1)"; then
     printf 'LOOP_MODEL=configs/whitepaper/model-loop8.toml\n' >> "$WP/choices.env"
   else
     printf 'LOOP_MODEL=configs/default.toml\n' >> "$WP/choices.env"
   fi
-  log "loop depth: best bench mean $four at mean 4, $eight at mean 8; $(grep '^LOOP_MODEL=' "$WP/choices.env")"
+  log "loop depth: best held-out loss $four at mean 4, $eight at mean 8; $(grep '^LOOP_MODEL=' "$WP/choices.env")"
 fi
 # shellcheck disable=SC1091
 source "$WP/choices.env"
+report
+# The mean-8 model's benchmarks are for the paper, not the decision, so they run after it.
+bench wp-loop8 runs/wp-loop8 "$DEEP"
 
 # 4. The 500M runs: LoopMind, then the no-recurrence baseline.
 with_lr configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml"
@@ -246,9 +281,11 @@ sed -i -e "s|^model = .*|model = \"$LOOP_MODEL\"|" -e "s|^val_loops = .*|val_loo
   "$WP/configs/pretrain-500m-loop.toml"
 with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
 train wp-500m-loop pretrain "$WP/configs/pretrain-500m-loop.toml" runs/pretrain-500m
+valloss wp-500m-loop runs/pretrain-500m "$DEEP" "$MIX500" --sequences 960
 bench wp-500m-loop runs/pretrain-500m "$DEEP"
 report
 train wp-500m-noloop pretrain "$WP/configs/pretrain-500m-noloop.toml" runs/wp-500m-noloop
+valloss wp-500m-noloop runs/wp-500m-noloop 1 "$MIX500" --sequences 960
 bench wp-500m-noloop runs/wp-500m-noloop 1
 report
 
@@ -275,8 +312,10 @@ with_lr configs/whitepaper/pretrain-50m-noloop.toml "$WP/configs/pretrain-50m-no
 sed -i -e 's|^seed = .*|seed = 7|' -e 's|^run_dir = .*|run_dir = "runs/wp-loop4-s7"|' "$WP/configs/pretrain-50m-loop4-s7.toml"
 sed -i -e 's|^seed = .*|seed = 7|' -e 's|^run_dir = .*|run_dir = "runs/wp-noloop-s7"|' "$WP/configs/pretrain-50m-noloop-s7.toml"
 train wp-loop4-s7 pretrain "$WP/configs/pretrain-50m-loop4-s7.toml" runs/wp-loop4-s7
-bench wp-loop4-s7 runs/wp-loop4-s7 "$DEEP"
+valloss wp-loop4-s7 runs/wp-loop4-s7 "$DEEP" "$MIX50"
+bench wp-loop4-s7 runs/wp-loop4-s7 1,4,8
 train wp-noloop-s7 pretrain "$WP/configs/pretrain-50m-noloop-s7.toml" runs/wp-noloop-s7
+valloss wp-noloop-s7 runs/wp-noloop-s7 1 "$MIX50"
 bench wp-noloop-s7 runs/wp-noloop-s7 1
 report
 
