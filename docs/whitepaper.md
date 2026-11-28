@@ -1,6 +1,6 @@
 # LoopMind: a looped mixture-of-experts core at 10M parameters
 
-*Draft.* The method and setup below describe the code as it is. Sections marked **[pending]** fill in from `runs/whitepaper/results.md`, which `scripts/whitepaper.sh` regenerates after every stage. The decision rules in [Section 4.5](#45-decision-rules) were fixed before any of these runs started.
+*Draft.* The method and setup below describe the code as it is. Sections marked **[pending]** fill in from `runs/whitepaper/results.md`, which `scripts/whitepaper.sh` regenerates after every stage. The decision rules in [Section 4.6](#46-decision-rules) were written before the runs they decide; one was revised once, as that section records.
 
 ## Abstract
 
@@ -11,7 +11,7 @@ We ask three questions at this scale:
 2. At equal compute, how does a looped shared core compare with a standard transformer whose layers are all distinct?
 3. Does accuracy keep improving when the model loops more at inference than it usually did in training?
 
-The comparison runs train on 50M tokens; the main runs train on 500M. Evaluation is zero-shot log-likelihood scoring on eight standard benchmarks. **[pending: results.]**
+The comparison runs train on 50M tokens; the main runs train on 500M. Models are compared on held-out loss and on eight standard zero-shot benchmarks scored by log-likelihood. After 50M tokens every benchmark except BLiMP is at chance, so the 50M comparisons rest on held-out loss. **[pending: results.]**
 
 ## 1. Introduction
 
@@ -68,7 +68,7 @@ The mix is FineWeb-Edu 53%, Cosmopedia v2 25%, Simple English Wikipedia 10%, Tin
 | --- | --- |
 | Optimizer | AdamW, β = (0.9, 0.95), ε = 10⁻⁸, weight decay 0.1 |
 | Batch | 32 sequences of 1,024 tokens (32,768 tokens) |
-| Learning rate | peak 6e-4 or 3e-4 ([Section 4.5](#45-decision-rules)), linear warmup, cosine to a tenth of peak |
+| Learning rate | peak 6e-4 or 3e-4 ([Section 4.6](#46-decision-rules)), linear warmup, cosine to a tenth of peak |
 | Warmup | 100 steps at 50M tokens, 300 at 500M |
 | Steps | 1,526 at 50M tokens, 15,259 at 500M |
 | Gradient clipping | global norm 1.0 |
@@ -77,7 +77,11 @@ The mix is FineWeb-Edu 53%, Cosmopedia v2 25%, Simple English Wikipedia 10%, Tin
 
 Each run uses seed 42 and one epoch. The main 50M pair, LoopMind (mean 4) and no recurrence, is also trained at seed 7, which changes the initialization, the data order, and the sampled loop counts. Validation measures next-token loss on 64 held-out pretrain sequences at fixed `r`.
 
-### 4.3 Benchmarks
+### 4.3 Held-out loss
+
+The main measure is next-token loss, in nats per token, on validation sequences that never enter training. `loopmind val-loss` scores a checkpoint at each fixed `r` on the same sequences for every model: the whole validation split of the 50M mix (480 sequences, 491,520 tokens), or 960 sequences of the 500M mix. A difference of 0.01 nats is 1% in perplexity.
+
+### 4.4 Benchmarks
 
 `loopmind bench` scores eight zero-shot tasks by log-likelihood, with the prompt formats of lm-evaluation-harness (Gao et al.). Each answer choice is scored by the summed log-probability of its tokens after the context.
 - **`acc`** picks the choice with the highest sum.
@@ -95,41 +99,70 @@ Each run uses seed 42 and one epoch. The main 50M pair, LoopMind (mean 4) and no
 | LAMBADA (Paperno et al., 2016) | 5,153 | 0% | acc |
 | BLiMP (Warstadt et al., 2020) | 67,000 | 50% | acc |
 
-The headline number is the mean over the eight tasks. At 10M parameters, several tasks sit near chance, so per-task results matter more than the mean. Every looped model is scored at `r` = 1, 2, 4, 8, 16, and 32. Dataset revisions are pinned in `python/fetch_benchmarks.py`.
+The summary number is the mean over the eight tasks. At this scale most tasks sit near chance ([Section 5.1](#51-first-results-at-50m-tokens)), so the mean is reported but conclusions rest on held-out loss and on BLiMP. Every looped model is scored at `r` = 1, 2, 4, 8, 16, and 32. Dataset revisions are pinned in `python/fetch_benchmarks.py`.
 
-### 4.4 Instruction tuning
+### 4.5 Instruction tuning
 
 Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosine learning rate from 1e-4 to 1e-5. That is 128,000 conversations, 21% of the 600,620-row training split, a seeded random sample of FABLE's English chat and smol-smoltalk (Ben Allal et al., 2025), filtered to English answers, with any row that repeats an eval prompt dropped. MiniMind's data is left out because its licence includes CC-BY-NC. The tuned models are scored on the same benchmarks, plus FABLE's 2,000 held-out questions in math, logic, science, and JSON ([sft.md](sft.md), [refine.md](refine.md)).
 
-### 4.5 Decision rules
+### 4.6 Decision rules
 
 `scripts/whitepaper.sh` makes two choices and records them in `runs/whitepaper/choices.env`:
 1. **Learning rate.** LoopMind (mean 4) trains on 50M tokens at peak 6e-4 and at 3e-4. The rate with the lower final validation loss at `r = 4` is used for every later run.
-2. **Loop depth for 500M.** The mean-8 model replaces mean 4 only if its best benchmark mean over `r` beats mean 4's by at least 0.5 points. Otherwise mean 4 stays, since it trains faster.
+2. **Loop depth for 500M.** The mean-8 model replaces mean 4 only if its best held-out loss over `r` is lower than mean 4's by at least 0.02 nats. Otherwise mean 4 stays, since it trains faster.
+
+Rule 2 was revised once. It first compared benchmark means, with a 0.5-point margin. The first 50M model then scored at chance on seven of the eight tasks ([Section 5.1](#51-first-results-at-50m-tokens)), so a benchmark mean could not separate two 50M models. The rule was changed to held-out loss on 2026-11-28, before the mean-8 model was trained.
 
 ## 5. Results
 
-### 5.1 Looping at equal parameters
+### 5.1 First results at 50M tokens
 
-**[pending]** LoopMind (mean 4) against no recurrence at 50M tokens: validation loss and benchmarks. This is "50M tokens: benchmarks" in `results.md`.
+**Learning rate.** LoopMind (mean 4) ended at validation loss 4.207 at `r = 4` with peak 6e-4, and 4.666 with 3e-4. Every later run uses 6e-4.
 
-### 5.2 Shared and unshared depth at equal compute
+**Held-out loss by `r`.** On the full validation split, LoopMind (mean 4) at 50M tokens:
+
+| r | 1 | 2 | 4 | 8 | 16 | 32 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Loss | 4.321 | 4.219 | **4.200** | 4.235 | 4.300 | 4.375 |
+
+Looping helps up to the training mean: `r = 4` is 0.12 nats better than `r = 1`. Past it, loss rises slowly. At `r = 32`, eight times the training mean, it is 0.05 worse than a single pass and the model stays stable.
+
+**Benchmarks.** The same model, best `r` per task in parentheses:
+
+| Task | Chance | r = 1 | r = 4 | Best |
+| --- | ---: | ---: | ---: | ---: |
+| BLiMP | 50.0 | 54.5 | 55.9 | 55.9 (4) |
+| ARC-Easy | 25.0 | 28.5 | 29.0 | 29.1 (2) |
+| PIQA | 50.0 | 51.9 | 51.7 | 51.9 (1) |
+| HellaSwag | 25.0 | 25.5 | 25.5 | 26.0 (32) |
+| SciQ | 25.0 | 25.0 | 25.1 | 25.4 (2) |
+| ARC-Challenge | 25.0 | 24.4 | 23.5 | 24.4 (1) |
+| OpenBookQA | 25.0 | 21.8 | 21.0 | 22.2 (2) |
+| LAMBADA | 0.0 | 0.1 | 0.1 | 0.1 |
+
+After 50M tokens the model is at or near chance on everything but BLiMP and, slightly, ARC-Easy. BLiMP moves with `r` the way the loss does: best at `r = 4`. As a check on the scorer, single BLiMP categories range from 75% on determiner–noun agreement to 24% on existential-*there* quantifiers. A category far below chance is a consistent wrong preference, not noise.
+
+### 5.2 Looping at equal parameters
+
+**[pending]** LoopMind (mean 4) against no recurrence at 50M tokens: held-out loss, BLiMP, and training speed.
+
+### 5.3 Shared and unshared depth at equal compute
 
 **[pending]** LoopMind at `r = 4` against the unshared 10-layer model, with three times the parameters.
 
-### 5.3 More loops at inference
+### 5.4 More loops at inference
 
-**[pending]** Benchmark mean and validation loss against `r` for mean 4 and mean 8 ("Test-time loops" in `results.md`). The question is whether `r` above the training mean helps, holds, or hurts, and whether deeper training changes that.
+**[pending]** Held-out loss and BLiMP against `r` for mean 4 and mean 8 (`fig-loss-50m.svg`). The question is whether `r` above the training mean helps, holds, or hurts, and whether deeper training changes that.
 
-### 5.4 500M tokens
+### 5.5 500M tokens
 
-**[pending]** LoopMind against no recurrence at 500M tokens: final benchmarks, validation loss by `r`, and learning curves every 49M tokens.
+**[pending]** LoopMind against no recurrence at 500M tokens: held-out loss by `r`, benchmarks, and learning curves in loss (every 8M tokens) and in benchmarks (every 49M).
 
-### 5.5 Seed spread
+### 5.6 Seed spread
 
-**[pending]** The main 50M pair at seeds 42 and 7: how far a rerun moves each model's benchmark mean.
+**[pending]** The main 50M pair at seeds 42 and 7: how far a rerun moves each model's held-out loss and BLiMP score.
 
-### 5.6 After instruction tuning
+### 5.7 After instruction tuning
 
 **[pending]** Benchmarks, FABLE held-out scores, and chat samples for both SFT models.
 
@@ -137,7 +170,7 @@ Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosin
 
 - **Few seeds.** Only the main 50M pair has a second seed, and that gives the run-to-run spread. Differences smaller than it, often a point or two on these benchmarks, are noise.
 - **Tokens are fixed, not compute.** Comparisons hold the token count fixed. LoopMind at `r = 4` spends about 2.5 times the training compute per token of the no-recurrence model, which is why the unshared model, matched on compute, is included.
-- **Near-chance tasks.** At 10M parameters, ARC-Challenge, OpenBookQA, and HellaSwag sit near chance for every model, so they say little about the architecture.
+- **Near-chance tasks.** After 50M tokens, seven of the eight benchmarks are at or near chance, so the 50M comparisons rest on held-out loss and BLiMP. Lower loss does not by itself show better answers.
 - **Short SFT.** The instruction tuning is 8,000 steps over a sample of two English datasets. FABLE's held-out questions favor its own answer formats.
 - **Laptop hardware.** Throughput figures come from one laptop GPU in f32, with batch-1 micro-steps, because each sequence has its own `r`. They do not reflect what the architecture could reach on server hardware.
 

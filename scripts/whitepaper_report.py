@@ -75,6 +75,15 @@ def throughput(rows: list[dict]) -> str:
     return f"{sum(speeds) / len(speeds):,.0f}" if speeds else "?"
 
 
+def held_out(stage: str):
+    """runs/bench/val-<stage>.json from `loopmind val-loss`: {"loss": {"r4": ...}, "tokens": ...}."""
+    return read_json(BENCH / f"val-{stage}.json")
+
+
+def by_loops(values: dict) -> list:
+    return sorted(((loops_of(key), value) for key, value in values.items()))
+
+
 def loops_of(key: str) -> int:
     return int(key.lstrip("r"))
 
@@ -118,13 +127,14 @@ INK, INK2, GRID, AXIS, SURFACE = "#191919", "#666666", "#e7e7e7", "#c2c2c2", "#f
 
 def nice_step(span: float) -> float:
     raw = span / 5
-    for step in (0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100):
+    for step in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100):
         if step >= raw:
             return step
     return raw
 
 
-def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=(), log2=False, x_fmt=str) -> None:
+def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=(), log2=False, x_fmt=str,
+               fmt="{:.1f}", markers=True) -> None:
     """series: (name, [(x, y)]) in fixed slot order; refs: (name, y) dashed reference lines."""
     import math
     width, height, left, right, top, bottom = 680, 380, 60, 170, 64, 52
@@ -148,7 +158,9 @@ def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=
         out.append(f'<line x1="{left}" x2="{width - right}" y1="{py(y):.1f}" y2="{py(y):.1f}" stroke="{GRID}" stroke-width="1"/>')
         out.append(f'<text x="{left - 8}" y="{py(y) + 4:.1f}" font-size="11" fill="{INK2}" text-anchor="end">{y:g}</text>')
         y += step
-    for x in sorted(set(xs)):
+    ticks = sorted(set(xs))
+    ticks = ticks[:: max(1, -(-len(ticks) // 11))]
+    for x in ticks:
         out.append(f'<text x="{px(x):.1f}" y="{height - bottom + 18}" font-size="11" fill="{INK2}" text-anchor="middle">{x_fmt(x)}</text>')
     out.append(f'<line x1="{left}" x2="{width - right}" y1="{height - bottom}" y2="{height - bottom}" stroke="{AXIS}" stroke-width="1"/>')
     out.append(f'<text x="{(left + width - right) / 2:.1f}" y="{height - 10}" font-size="12" fill="{INK2}" text-anchor="middle">{x_label}</text>')
@@ -156,7 +168,7 @@ def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=
     labels = []  # (y in px, x in px, text, ink): end-of-line and reference labels, spaced below
     for name, value in refs:
         out.append(f'<line x1="{left}" x2="{width - right}" y1="{py(value):.1f}" y2="{py(value):.1f}" stroke="{INK2}" stroke-width="1.5" stroke-dasharray="5 4"/>')
-        labels.append((py(value), width - right + 8, f"{name} {value:.1f}", INK2))
+        labels.append((py(value), width - right + 8, f"{name} {fmt.format(value)}", INK2))
     legend_x = left
     for index, (name, points) in enumerate(series):
         color = SERIES[index % len(SERIES)]
@@ -167,10 +179,10 @@ def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=
         points = sorted(points)
         path_d = " ".join(f"{'M' if i == 0 else 'L'}{px(x):.1f},{py(y):.1f}" for i, (x, y) in enumerate(points))
         out.append(f'<path d="{path_d}" fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round"/>')
-        for x, y in points:
-            out.append(f'<circle cx="{px(x):.1f}" cy="{py(y):.1f}" r="4" fill="{color}" stroke="{SURFACE}" stroke-width="2"><title>{name}: {y:.1f} at {x_fmt(x)}</title></circle>')
+        for x, y in points if markers else points[-1:]:
+            out.append(f'<circle cx="{px(x):.1f}" cy="{py(y):.1f}" r="4" fill="{color}" stroke="{SURFACE}" stroke-width="2"><title>{name}: {fmt.format(y)} at {x_fmt(x)}</title></circle>')
         last_x, last_y = points[-1]
-        labels.append((py(last_y), px(last_x) + 10, f"{name} {last_y:.1f}", INK))
+        labels.append((py(last_y), px(last_x) + 10, f"{name} {fmt.format(last_y)}", INK))
     labels.sort()
     placed = []
     for y_px, x_px, text, ink in labels:
@@ -201,18 +213,30 @@ def main() -> None:
 
     loop4_run = Path(picked.get("LOOP4_RUN", "runs/wp-loop4")).name
     runs50 = [(label, loop4_run if stage == "wp-loop4" else stage, stage) for label, stage, _, _ in COMPARISON]
-    out += ["## 50M tokens: validation loss and training speed", "",
-            "Masked next-token loss on 64 held-out pretrain sequences at the end of training.", "",
-            "| Model | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | tokens/s |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
-    for label, run, _ in runs50:
+    out += ["## 50M tokens: held-out loss and training speed", "",
+            "Next-token loss in nats per token at the end of training, lower is better. A row marked "
+            "*full* is over the whole 50M-mix validation split (480 sequences, 491,520 tokens, the same "
+            "for every model); otherwise it is the last in-training validation, on 64 sequences.", "",
+            "| Model | Split | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | Train tokens/s |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    loss_series, loss_refs = [], []
+    for label, run, stage in runs50:
         rows = metrics(run)
-        if not rows:
+        full = held_out(stage)
+        if not rows and not full:
             continue
-        val = last_val(rows)
+        val = full["loss"] if full else last_val(rows)
         cells = [f"{val[f'r{r}']:.3f}" if f"r{r}" in val else "" for r in (1, 2, 4, 8, 16, 32)]
-        out.append(f"| {label} | " + " | ".join(cells) + f" | {throughput(rows)} |")
+        out.append(f"| {label} | {'full' if full else '64 seq'} | " + " | ".join(cells) + f" | {throughput(rows)} |")
+        if full and len(val) > 1:
+            loss_series.append((label.replace("LoopMind, ", ""), by_loops(val)))
+        elif full:
+            loss_refs.append((label.split(" (")[0], val["r1"]))
     out.append("")
+    if loss_series:
+        line_chart(WP / "fig-loss-50m.svg", "Held-out loss by loop count at inference, 50M tokens (lower is better)",
+                   "loops at inference (r)", "loss, nats per token", loss_series, loss_refs, log2=True, fmt="{:.3f}")
+        out += ["![Held-out loss by r at 50M tokens](fig-loss-50m.svg)", ""]
 
     reports = {stage: read_json(BENCH / f"{stage}.json") for _, _, stage in runs50}
     have = [(label, reports[stage]) for label, _, stage in runs50 if reports[stage]]
@@ -260,13 +284,34 @@ def main() -> None:
         if loop_report:
             out += ["", "LoopMind at 500M tokens by r: " + ", ".join(
                 f"r = {loops_of(k)}: {pct(v)}" for k, v in sorted(loop_report["mean"].items(), key=lambda kv: loops_of(kv[0])))]
-        out += ["", "| Model | Final val loss by r | tokens/s |", "| --- | --- | ---: |"]
-        for label, run, _ in big_reports:
-            rows = metrics(run)
-            if rows:
-                val = last_val(rows)
-                text = ", ".join(f"r{loops_of(k)} {v:.3f}" for k, v in sorted(val.items(), key=lambda kv: loops_of(kv[0])))
-                out.append(f"| {label} | {text} | {throughput(rows)} |")
+        out.append("")
+
+    big_metrics = [(label, stage, metrics(run)) for label, run, stage in big]
+    if any(rows for _, _, rows in big_metrics):
+        out += ["## 500M tokens: held-out loss", "",
+                "Final loss over 960 validation sequences of the 500M mix when `full`, else the last "
+                "in-training validation on 64 sequences.", "",
+                "| Model | Split | Loss by r | Train tokens/s |", "| --- | --- | --- | ---: |"]
+        curves = []
+        for label, stage, rows in big_metrics:
+            if not rows:
+                continue
+            full = held_out(stage)
+            val = full["loss"] if full else last_val(rows)
+            text = ", ".join(f"r{r} {v:.3f}" for r, v in by_loops(val))
+            out.append(f"| {label} | {'full' if full else '64 seq'} | {text} | {throughput(rows)} |")
+            name = label.split(",")[0]
+            keys = ["r1"] if len(val) == 1 else ["r1", "r4", "r8"]
+            for key in keys:
+                points = [(row["step"] * 32768, row["val_loss"][key]) for row in rows
+                          if row.get("val_loss") and key in row["val_loss"] and row["step"] >= 500]
+                if points:
+                    curves.append((f"{name} r = {loops_of(key)}", points))
+        if curves:
+            line_chart(WP / "fig-loss-curve-500m.svg", "Validation loss while training on 500M tokens (lower is better)",
+                       "tokens seen", "loss, nats per token", curves, x_fmt=lambda x: f"{x / 1e6:.0f}M",
+                       fmt="{:.3f}", markers=False)
+            out += ["", "![Validation loss while training](fig-loss-curve-500m.svg)"]
         out.append("")
 
     curve = []
@@ -304,13 +349,20 @@ def main() -> None:
     pairs = [("LoopMind, loop mean 4", "wp-loop4", "wp-loop4-s7"), ("No recurrence", "wp-noloop", "wp-noloop-s7")]
     seed_rows = []
     for label, first, second in pairs:
-        a, b = read_json(BENCH / f"{first}.json"), read_json(BENCH / f"{second}.json")
+        a, b = held_out(first), held_out(second)
         if a and b:
-            (ka, va), (kb, vb) = best(a), best(b)
-            seed_rows.append(f"| {label} | {pct(va)} (r = {loops_of(ka)}) | {pct(vb)} (r = {loops_of(kb)}) | {100 * abs(va - vb):.1f} |")
+            (ra, va), (rb, vb) = (min(by_loops(x["loss"]), key=lambda p: p[1]) for x in (a, b))
+            bench_a, bench_b = read_json(BENCH / f"{first}.json"), read_json(BENCH / f"{second}.json")
+            blimp = ""
+            if bench_a and bench_b:
+                key = "r4" if "r4" in bench_a["mean"] and "r4" in bench_b["mean"] else "r1"
+                blimp = f"{pct(headline(bench_a, 'blimp', key))} / {pct(headline(bench_b, 'blimp', key))}"
+            seed_rows.append(f"| {label} | {va:.3f} (r = {ra}) | {vb:.3f} (r = {rb}) | {abs(va - vb):.3f} | {blimp} |")
     if seed_rows:
-        out += ["## Seed spread at 50M tokens", "", "| Model | Seed 42 | Seed 7 | Difference |",
-                "| --- | ---: | ---: | ---: |"] + seed_rows + [""]
+        out += ["## Seed spread at 50M tokens", "",
+                "Best held-out loss over r on the full validation split, and BLiMP accuracy at r = 4 (r = 1 without recurrence).", "",
+                "| Model | Seed 42 | Seed 7 | Difference | BLiMP, seed 42 / 7 |",
+                "| --- | ---: | ---: | ---: | ---: |"] + seed_rows + [""]
 
     sft = [("LoopMind + SFT", "wp-sft-loop"), ("No recurrence + SFT", "wp-sft-noloop")]
     sft_rows = []

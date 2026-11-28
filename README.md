@@ -122,6 +122,12 @@ python python/fetch_benchmarks.py --out data/bench
 cargo run -p loopmind --release --features cuda -- bench --checkpoint runs/pretrain --out runs/bench/pretrain.json --device cuda
 ```
 
+Held-out loss of a checkpoint over a whole validation split, at each loop count:
+
+```bash
+cargo run -p loopmind --release --features cuda -- val-loss --checkpoint runs/pretrain --data-dir data/prepared/pretrain --out runs/bench/val-pretrain.json --device cuda
+```
+
 The whitepaper experiments, from the 50M-token comparisons to the 500M runs and SFT, run as one resumable pipeline ([docs/whitepaper.md](docs/whitepaper.md)):
 
 ```bash
