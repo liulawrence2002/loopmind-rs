@@ -12,6 +12,7 @@ mod run;
 mod schedule;
 mod score;
 mod sft;
+mod study;
 
 pub use bench::{
     bench, bench_markdown, choice_rows, headline_metric, read_task, summarize, BenchItem,
@@ -30,6 +31,11 @@ pub use run::{
 };
 pub use schedule::learning_rate;
 pub use sft::sft;
+pub use study::{
+    attribute, attribution_markdown, perturb, perturb_markdown, tune, tune_markdown, write_study,
+    AttributionReport, EditScope, PerturbOptions, PerturbReport, Perturbation, StudyOptions,
+    TuneOptions, TuneReport,
+};
 
 /// Milestone that owns the pretrain loop.
 pub const PRETRAIN_MILESTONE: &str = "M4";

@@ -595,6 +595,225 @@ impl PretrainEngine {
     }
 }
 
+/// One weight tensor copied to the host, for studies that read or edit weights.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedTensor {
+    /// Path of the tensor in the model, such as `core.0.moe.experts.7.gate.weight`.
+    pub name: String,
+    pub shape: Vec<usize>,
+    /// Row-major values. For a gradient, the derivative with respect to each weight.
+    pub values: Vec<f32>,
+}
+
+impl PretrainEngine {
+    /// Every float parameter, in the model's visiting order.
+    pub fn export_weights(&self) -> Result<Vec<NamedTensor>, String> {
+        let mut read = ReadTensors {
+            grads: None,
+            path: Vec::new(),
+            out: Vec::new(),
+            error: None,
+        };
+        self.net().visit(&mut read);
+        read.finish()
+    }
+
+    /// Replace every float parameter. `tensors` must be [`Self::export_weights`]'s list
+    /// with only the values changed: same order, names, and shapes.
+    pub fn import_weights(&mut self, tensors: &[NamedTensor]) -> Result<(), String> {
+        let model = self.model.take().expect("model is loaded");
+        let mut write = WriteTensors {
+            tensors,
+            next: 0,
+            path: Vec::new(),
+            error: None,
+        };
+        let model = model.map(&mut write);
+        let (next, error) = (write.next, write.error);
+        self.model = Some(model);
+        if let Some(error) = error {
+            return Err(error);
+        }
+        if next != tensors.len() {
+            return Err(format!(
+                "the model has {next} float tensors, {} were given",
+                tensors.len()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Each row's masked log-probability at a fixed `r`, and the gradient of
+    /// `sum_i coeffs[i] * logprob_i` with respect to every weight. Backpropagation runs
+    /// through every loop pass.
+    pub fn logprob_gradients(
+        &self,
+        batch: &SftBatch,
+        coeffs: &[f32],
+        loops: usize,
+    ) -> Result<(Vec<f32>, Vec<NamedTensor>), String> {
+        if coeffs.len() != batch.batch {
+            return Err(format!(
+                "{} coefficients for {} rows",
+                coeffs.len(),
+                batch.batch
+            ));
+        }
+        let (tokens, mask) = sft_batch(batch, &self.device);
+        let model = self.net();
+        let out = model.forward(tokens.clone(), loops);
+        let rows = masked_shifted_logprob_rows(out.logits, tokens, mask);
+        let weights = Tensor::<1>::from_data(
+            burn::tensor::TensorData::new(coeffs.to_vec(), [coeffs.len()]),
+            &self.device,
+        )
+        .cast(rows.dtype());
+        let objective = (rows.clone() * weights).sum();
+        let logprobs = rows
+            .detach()
+            .inner()
+            .cast(DType::F32)
+            .into_data()
+            .try_into_vec::<f32>()
+            .map_err(|error| format!("{error:?}"))?;
+        let grads = GradientsParams::from_grads(objective.backward(), model);
+        let mut read = ReadTensors {
+            grads: Some(&grads),
+            path: Vec::new(),
+            out: Vec::new(),
+            error: None,
+        };
+        model.visit(&mut read);
+        Ok((logprobs, read.finish()?))
+    }
+
+    /// For each core layer, the fraction of top-k routing slots each expert received over
+    /// the batch's tokens and loop passes, at a fixed `r`. Two forwards route the same way
+    /// only if these match.
+    pub fn expert_slots(&self, batch: &SftBatch, loops: usize) -> Vec<Vec<f32>> {
+        let (tokens, _) = sft_batch(batch, &self.plain_device());
+        self.net().valid().forward(tokens, loops).expert_slots
+    }
+
+    /// Logits for the token after `ids`, `[vocab]`, at a fixed `r`, without an autodiff graph.
+    pub fn next_token_logits(&self, ids: &[u32], loops: usize) -> Result<Vec<f32>, String> {
+        if ids.is_empty() {
+            return Err("next_token_logits needs at least one id".into());
+        }
+        let values: Vec<i32> = ids.iter().map(|id| *id as i32).collect();
+        let tokens = Tensor::<2, burn::tensor::Int>::from_data(
+            burn::tensor::TensorData::new(values, [1, ids.len()]),
+            &self.plain_device(),
+        );
+        self.net()
+            .valid()
+            .last_logits(tokens, loops)
+            .cast(DType::F32)
+            .into_data()
+            .try_into_vec::<f32>()
+            .map_err(|error| format!("{error:?}"))
+    }
+}
+
+/// Copies parameters, or their gradients when `grads` is set, to the host with their paths.
+/// A parameter without a gradient reads as zeros.
+struct ReadTensors<'a> {
+    grads: Option<&'a GradientsParams>,
+    path: Vec<String>,
+    out: Vec<NamedTensor>,
+    error: Option<String>,
+}
+
+impl ReadTensors<'_> {
+    fn finish(self) -> Result<Vec<NamedTensor>, String> {
+        match self.error {
+            Some(error) => Err(error),
+            None => Ok(self.out),
+        }
+    }
+}
+
+impl ModuleVisitor for ReadTensors<'_> {
+    fn enter_module(&mut self, name: &str, _container_type: &str) {
+        self.path.push(name.to_string());
+    }
+
+    fn exit_module(&mut self, _name: &str, _container_type: &str) {
+        self.path.pop();
+    }
+
+    fn visit_float<const D: usize>(&mut self, param: &Param<Tensor<D>>) {
+        let shape = param.val().dims().to_vec();
+        let count: usize = shape.iter().product();
+        let values = match self.grads {
+            None => Some(param.val().detach().inner()),
+            Some(grads) => grads.get::<D>(param.id),
+        };
+        let values = match values {
+            Some(tensor) => tensor
+                .cast(DType::F32)
+                .into_data()
+                .try_into_vec::<f32>()
+                .map_err(|error| format!("{error:?}")),
+            None => Ok(vec![0.0; count]),
+        };
+        match values {
+            Ok(values) => self.out.push(NamedTensor {
+                name: self.path.join("."),
+                shape,
+                values,
+            }),
+            Err(error) => self.error = Some(error),
+        }
+    }
+}
+
+/// Writes host values back into the parameters, in visiting order.
+struct WriteTensors<'a> {
+    tensors: &'a [NamedTensor],
+    next: usize,
+    path: Vec<String>,
+    error: Option<String>,
+}
+
+impl ModuleMapper for WriteTensors<'_> {
+    fn enter_module(&mut self, name: &str, _container_type: &str) {
+        self.path.push(name.to_string());
+    }
+
+    fn exit_module(&mut self, _name: &str, _container_type: &str) {
+        self.path.pop();
+    }
+
+    fn map_float<const D: usize>(&mut self, param: Param<Tensor<D>>) -> Param<Tensor<D>> {
+        let index = self.next;
+        self.next += 1;
+        let name = self.path.join(".");
+        let Some(source) = self.tensors.get(index) else {
+            self.error
+                .get_or_insert(format!("no tensor given for {name}"));
+            return param;
+        };
+        let current = param.val();
+        let dims = current.dims();
+        if source.name != name || source.shape != dims.to_vec() {
+            self.error.get_or_insert(format!(
+                "tensor {index} is {} {:?}, the model has {name} {dims:?}",
+                source.name, source.shape
+            ));
+            return param;
+        }
+        let updated = Tensor::<D>::from_data(
+            burn::tensor::TensorData::new(source.values.clone(), dims),
+            &current.device(),
+        )
+        .cast(current.dtype())
+        .detach()
+        .require_grad();
+        param.map(|_| updated)
+    }
+}
+
 fn adamw(settings: OptimSettings) -> burn::optim::ModuleOptimizer {
     let decay = AdamWConfig::new()
         .with_beta_1(settings.beta1)
@@ -851,6 +1070,77 @@ mod tests {
             count < 2
         });
         assert_eq!(cut, whole[..2]);
+    }
+
+    #[test]
+    fn weights_round_trip_and_gradients_match_a_finite_difference() {
+        use loopmind_data::SftRow;
+        let config = LoopMindConfig::tiny();
+        let mut engine =
+            PretrainEngine::new(&config, 5, EngineDevice::Cpu, settings(), Precision::F32).unwrap();
+        let weights = engine.export_weights().unwrap();
+        let total: usize = weights.iter().map(|tensor| tensor.values.len()).sum();
+        assert_eq!(total as u64, config.param_breakdown().unwrap().total);
+        assert!(weights
+            .iter()
+            .any(|tensor| tensor.name.starts_with("core.0.")));
+        assert!(weights
+            .iter()
+            .all(|tensor| tensor.shape.iter().product::<usize>() == tensor.values.len()));
+        let batch = SftBatch::from_rows(
+            &[
+                SftRow {
+                    tokens: vec![1, 2, 3, 4, 5],
+                    mask: vec![0, 0, 1, 1, 1],
+                },
+                SftRow {
+                    tokens: vec![1, 2, 6, 7, 8],
+                    mask: vec![0, 0, 1, 1, 1],
+                },
+            ],
+            0,
+            1,
+        );
+        let coeffs = [1.0, -1.0];
+        let objective = |engine: &PretrainEngine| -> f64 {
+            let (rows, _) = engine.logprob_gradients(&batch, &coeffs, 2).unwrap();
+            f64::from(rows[0]) - f64::from(rows[1])
+        };
+        let (rows, grads) = engine.logprob_gradients(&batch, &coeffs, 2).unwrap();
+        let scored = engine.score_rows(&batch, 2).unwrap();
+        assert!((rows[0] - scored[0].0).abs() < 1e-4 && (rows[1] - scored[1].0).abs() < 1e-4);
+        assert_eq!(grads.len(), weights.len());
+        // Nudge the weight with the largest gradient and compare with the first-order estimate.
+        let (tensor, index, gradient) = grads
+            .iter()
+            .enumerate()
+            .flat_map(|(tensor, grad)| {
+                grad.values
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, value)| (tensor, index, *value))
+            })
+            .max_by(|left, right| left.2.abs().total_cmp(&right.2.abs()))
+            .unwrap();
+        assert!(gradient.abs() > 1e-4, "largest gradient {gradient}");
+        let before = objective(&engine);
+        let step = 1e-2f32;
+        let mut edited = weights.clone();
+        edited[tensor].values[index] += step;
+        engine.import_weights(&edited).unwrap();
+        assert_eq!(engine.export_weights().unwrap(), edited);
+        let change = objective(&engine) - before;
+        let expected = f64::from(gradient) * f64::from(step);
+        assert!(
+            (change - expected).abs() < 0.2 * expected.abs() + 1e-5,
+            "{} moved the margin by {change}, the gradient predicts {expected}",
+            grads[tensor].name
+        );
+        engine.import_weights(&weights).unwrap();
+        assert!((objective(&engine) - before).abs() < 1e-6);
+        assert!(engine.import_weights(&weights[1..]).is_err());
+        let logits = engine.next_token_logits(&[1, 2, 3], 2).unwrap();
+        assert_eq!(logits.len(), config.vocab_size);
     }
 
     #[test]
