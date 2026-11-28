@@ -97,9 +97,9 @@ With 5 tokens per parameter, the model may not have enough signal to learn a goo
 | 3 | Learn through all passes (cap 8) | config only | ~100 min |
 | 4 | Average of 2 loops | config only | ~50 min |
 
-About five and a half hours for all four. Each is judged the same way as everything else: held-out loss on the full validation split, against 4.138 for no loop and 4.200 for the current LoopMind.
+About five and a half hours for all four. They are built into the pipeline: the model options are `state_norm` and `fixed_loops`, the configs are `configs/whitepaper/*abl*`, and `scripts/whitepaper.sh` runs them before the 500M runs when `runs/whitepaper/ablations-first` exists, and after everything else when it does not. Each is judged the same way as everything else: held-out loss on the full validation split, against 4.138 for no loop and 4.200 for the current LoopMind.
 
-**The recommendation is to run these before the 500M LoopMind run, not after.** That run takes about 12 hours. If one of these changes fixes the gap, the 500M run should use it. If none does, the 500M pair is still worth running, because "it does not help at ten times the data either" is a much stronger statement than a result at 50M alone.
+**The recommendation is to run these before the 500M LoopMind run, not after.** That run takes about 12 hours. If one of these changes fixes the gap, the 500M run should use it: the pipeline adopts the best variant when it beats the current LoopMind by at least 0.02 nats. It does not try combinations of fixes; that would be a follow-up. If none does, the 500M pair is still worth running, because "it does not help at ten times the data either" is a much stronger statement than a result at 50M alone.
 
 ### Fairness checks, whatever the outcome
 

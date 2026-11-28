@@ -58,6 +58,17 @@ The prelude maps the embedded tokens to a state `e`. The core then runs `r` time
 
 All four use the same tokenizer, data, optimizer, and schedule. They differ only in the model config: [configs/whitepaper/](../configs/whitepaper/).
 
+**Recipe ablations.** After the no-recurrence model beat LoopMind at 50M tokens ([Section 5.2](#52-looping-at-equal-parameters)), four variants of LoopMind were added, each with one change:
+
+| Variant | Change | Tests |
+| --- | --- | --- |
+| State norm | `s = RMSNorm(Core(s) + e)`, 256 more parameters | whether the state growing with `r` hurts |
+| Fixed loops | every sequence trains with exactly 4 loops | the cost of a random loop count |
+| Full backprop | loops capped at 8, gradients through all passes | the cost of truncating to the last 4 |
+| Loop mean 2 | Poisson mean 2 | whether less looping suits this little data |
+
+[next-steps.md](next-steps.md) gives the reasoning behind each.
+
 ## 4. Setup
 
 ### 4.1 Pretraining data
@@ -109,9 +120,13 @@ Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosin
 
 ### 4.6 Decision rules
 
-`scripts/whitepaper.sh` makes two choices and records them in `runs/whitepaper/choices.env`:
+`scripts/whitepaper.sh` makes these choices and records them in `runs/whitepaper/choices.env`:
 1. **Learning rate.** LoopMind (mean 4) trains on 50M tokens at peak 6e-4 and at 3e-4. The rate with the lower final validation loss at `r = 4` is used for every later run.
 2. **Loop depth for 500M.** The mean-8 model replaces mean 4 only if its best held-out loss over `r` is lower than mean 4's by at least 0.02 nats. Otherwise mean 4 stays, since it trains faster.
+
+3. **Ablations.** When the ablations run before the 500M runs, the variant with the lowest best held-out loss replaces the 500M LoopMind config if it beats the current choice by at least 0.02 nats. The variants are not combined.
+
+Rule 3 was added on 2026-11-28, after the 50M no-recurrence result and before any ablation was trained.
 
 Rule 2 was revised once. It first compared benchmark means, with a 0.5-point margin. The first 50M model then scored at chance on seven of the eight tasks ([Section 5.1](#51-first-results-at-50m-tokens)), so a benchmark mean could not separate two 50M models. The rule was changed to held-out loss on 2026-11-28, before the mean-8 model was trained.
 
@@ -156,25 +171,29 @@ At 50M tokens, on the full validation split:
 
 With the same parameters and the same tokens, the model without recurrence is 0.062 nats better than LoopMind at its best loop count, and trains 2.2 times faster. It led at every validation from step 200. This is one seed at 5 tokens per parameter; the second seed and the 500M pair test whether it holds. [next-steps.md](next-steps.md) lists the recipe ablations that would separate the idea from its implementation.
 
-**[pending]** BLiMP for the no-recurrence model.
+On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r = 4`. On the other benchmarks both are at chance.
 
 ### 5.3 Shared and unshared depth at equal compute
 
 **[pending]** LoopMind at `r = 4` against the unshared 10-layer model, with three times the parameters.
 
-### 5.4 More loops at inference
+### 5.4 Recipe ablations
+
+**[pending]** The four LoopMind variants at 50M tokens against LoopMind as designed (4.200) and no recurrence (4.138).
+
+### 5.5 More loops at inference
 
 **[pending]** Held-out loss and BLiMP against `r` for mean 4 and mean 8 (`fig-loss-50m.svg`). The question is whether `r` above the training mean helps, holds, or hurts, and whether deeper training changes that.
 
-### 5.5 500M tokens
+### 5.6 500M tokens
 
 **[pending]** LoopMind against no recurrence at 500M tokens: held-out loss by `r`, benchmarks, and learning curves in loss (every 8M tokens) and in benchmarks (every 49M).
 
-### 5.6 Seed spread
+### 5.7 Seed spread
 
 **[pending]** The main 50M pair at seeds 42 and 7: how far a rerun moves each model's held-out loss and BLiMP score.
 
-### 5.7 After instruction tuning
+### 5.8 After instruction tuning
 
 **[pending]** Benchmarks, FABLE held-out scores, and chat samples for both SFT models.
 

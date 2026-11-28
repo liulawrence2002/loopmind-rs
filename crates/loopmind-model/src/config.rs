@@ -102,6 +102,16 @@ pub struct LoopMindConfig {
     pub bptt_passes: usize,
     /// Multiplier on the summed load-balancing loss. Not a parameter.
     pub aux_loss_coef: f64,
+    /// Normalize the state after the input is added back on each pass:
+    /// `s = RMSNorm(Core(s) + e)`, one shared gain of `d_model`. Off, the state is
+    /// `Core(s) + e`, which grows with the loop count because the core's residual path
+    /// already carries `s`.
+    #[serde(default)]
+    pub state_norm: bool,
+    /// Train every sequence with exactly `round(loop_count_mean)` loops instead of a
+    /// Poisson draw.
+    #[serde(default)]
+    pub fixed_loops: bool,
 }
 
 impl Default for LoopMindConfig {
@@ -128,6 +138,8 @@ impl Default for LoopMindConfig {
             loop_count_max: 16,
             bptt_passes: 4,
             aux_loss_coef: 1e-2,
+            state_norm: false,
+            fixed_loops: false,
         }
     }
 }

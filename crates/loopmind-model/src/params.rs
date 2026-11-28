@@ -75,7 +75,8 @@ impl LoopMindConfig {
         let attention = mul(attn_one, n_layers)?;
         let layer_norms = mul(mul(2, n_layers)?, d)?;
         let final_norm = if n_layers == 0 { 0 } else { d };
-        let norms = add(&[layer_norms, final_norm])?;
+        let state_norm = if self.state_norm { d } else { 0 };
+        let norms = add(&[layer_norms, final_norm, state_norm])?;
 
         let dense_one = mul(mul(3, d)?, dim(self.dense_intermediate_size)?)?;
         let dense_ffn = mul(dense_one, n_dense)?;

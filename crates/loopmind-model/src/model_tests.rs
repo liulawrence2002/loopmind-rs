@@ -218,3 +218,48 @@ fn passes_before_the_window_run_untracked_but_keep_the_values() {
     let values = grad.into_data().try_into_vec::<f32>().unwrap();
     assert!(values.iter().any(|value| *value != 0.0));
 }
+
+#[test]
+fn the_state_norm_adds_one_gain_and_keeps_truncation_exact() {
+    let device = Device::flex();
+    let config = LoopMindConfig {
+        state_norm: true,
+        ..LoopMindConfig::tiny()
+    };
+    let plain = LoopMind::init(&LoopMindConfig::tiny(), &device);
+    let model = LoopMind::init(&config, &device);
+    assert_eq!(
+        model.parameter_elements(),
+        plain.parameter_elements() + config.d_model as u64,
+        "the state norm is one gain of d_model"
+    );
+    assert_eq!(
+        model.parameter_elements(),
+        config.param_breakdown().unwrap().total
+    );
+    let inputs = tokens(1, 4, &device);
+    // The untracked and tracked passes must apply the same norm.
+    let mut short = model.clone();
+    short.config.bptt_passes = 1;
+    let mut full = model;
+    full.config.bptt_passes = 6;
+    let short = short.forward_train_at(inputs.clone(), 6, None);
+    let full = full.forward_train_at(inputs, 6, None);
+    assert!(max_abs_diff(&short.logits, &full.logits) < 1e-6);
+}
+
+#[test]
+fn fixed_loops_train_at_the_rounded_mean_without_drawing() {
+    let config = LoopMindConfig {
+        fixed_loops: true,
+        loop_count_mean: 4.0,
+        ..LoopMindConfig::default()
+    };
+    let mut rng = TrainRng::new(3);
+    let before = rng.state();
+    assert!((0..50).all(|_| rng.training_loops(&config) == 4));
+    assert_eq!(rng.state(), before);
+    let sampled = LoopMindConfig::default();
+    let draws: Vec<usize> = (0..50).map(|_| rng.training_loops(&sampled)).collect();
+    assert!(draws.iter().any(|loops| *loops != 4));
+}

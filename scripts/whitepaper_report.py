@@ -266,6 +266,36 @@ def main() -> None:
             writer.writerows(scaling)
         out.append("")
 
+    variants = [("State normalized after re-injection", "wp-abl-statenorm"),
+                ("Fixed loop count of 4", "wp-abl-fixed4"),
+                ("Gradients through all passes, capped at 8", "wp-abl-fullbptt"),
+                ("Loop mean 2", "wp-abl-loop2")]
+    ablation_rows = []
+    for label, stage in variants:
+        full = held_out(stage)
+        if not full:
+            continue
+        val = full["loss"]
+        bench = read_json(BENCH / f"{stage}.json")
+        blimp = pct(headline(bench, "blimp", "r4")) if bench and "r4" in bench["mean"] else ""
+        best_r, best_loss = min(by_loops(val), key=lambda p: p[1])
+        cells = [f"{val[f'r{r}']:.3f}" if f"r{r}" in val else "" for r in (1, 2, 4, 8, 16, 32)]
+        ablation_rows.append(f"| {label} | " + " | ".join(cells) + f" | **{best_loss:.3f}** (r = {best_r}) | {blimp} | {throughput(metrics(stage))} |")
+    if ablation_rows:
+        base, plain = held_out("wp-loop4"), held_out("wp-noloop")
+        refs = []
+        if base:
+            r, loss = min(by_loops(base["loss"]), key=lambda p: p[1])
+            refs.append(f"LoopMind as designed: {loss:.3f} at r = {r}")
+        if plain:
+            refs.append(f"no recurrence: {plain['loss']['r1']:.3f}")
+        out += ["## Recipe ablations at 50M tokens", "",
+                "Each row is LoopMind (loop mean 4) with one change, trained and scored like the 50M runs above. "
+                "Held-out loss on the full validation split by r; BLiMP at r = 4. "
+                + ("For comparison, " + "; ".join(refs) + "." if refs else ""), "",
+                "| Change | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | Best | BLiMP | Train tokens/s |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"] + ablation_rows + [""]
+
     big = [("LoopMind, 500M tokens", "pretrain-500m", "wp-500m-loop"),
            ("No recurrence, 500M tokens", "wp-500m-noloop", "wp-500m-noloop")]
     big_reports = [(label, run, read_json(BENCH / f"{stage}.json")) for label, run, stage in big]
