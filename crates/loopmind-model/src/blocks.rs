@@ -1,13 +1,14 @@
-//! Pre-norm attention, SwiGLU, and top-k mixture of experts.
+//! Pre-norm attention, SwiGLU, and the routed mixture of experts.
 //!
 //! Linear maps store Burn's layout: weight `[d_input, d_output]`, `y = x @ weight`, no bias.
 //! The PyTorch reference uses that same layout rather than `nn.Linear`.
 
 use burn::nn::{Linear, LinearConfig, RmsNorm, RmsNormConfig};
 use burn::tensor::activation::{silu, softmax};
-use burn::tensor::{Bool, Device, Int, Tensor};
+use burn::tensor::{Bool, DType, Device, Int, Tensor, TensorData};
 
-use crate::config::LoopMindConfig;
+use crate::config::{LoopMindConfig, Routing};
+use crate::rng::TrainRng;
 
 const CAUSAL_FILL: f32 = -1.0e9;
 const TOPK_EPS: f32 = 1.0e-9;
@@ -206,7 +207,10 @@ impl SwiGlu {
     }
 }
 
-/// Top-k SwiGLU experts with a softmax router and a Switch-style balance loss.
+/// SwiGLU experts with a softmax router and a Switch-style balance loss.
+///
+/// [`LoopMindConfig::routing`] decides how router probabilities become expert weights:
+/// the top-k experts, top-k of noisy logits in training, or every expert.
 #[derive(burn::module::Module, Debug)]
 pub struct Mixture {
     pub router: Linear,
@@ -215,6 +219,11 @@ pub struct Mixture {
     pub top_k: usize,
     #[module(skip)]
     pub norm_topk: bool,
+    #[module(skip)]
+    pub(crate) routing: Routing,
+    /// Scale of the Gumbel noise in `"sampled-top-k"` training forwards.
+    #[module(skip)]
+    pub(crate) router_noise: f64,
 }
 
 impl Mixture {
@@ -227,16 +236,19 @@ impl Mixture {
             experts,
             top_k: config.experts_per_token,
             norm_topk: true,
+            routing: config.routing_mode().expect("routing failed validation"),
+            router_noise: config.router_noise,
         }
     }
 
     /// `x` is `[batch, seq, d_model]`. Optional routes are `[batch, seq, top_k]` expert ids.
+    /// This is the inference routing: no noise is added.
     pub fn forward(
         &self,
         x: Tensor<3>,
         force_routes: Option<Tensor<3, Int>>,
     ) -> (Tensor<3>, Tensor<1>, Tensor<1>) {
-        self.forward_fused(x, force_routes, &self.fuse())
+        self.forward_fused(x, force_routes, &self.fuse(), None)
     }
 
     /// The experts' weights side by side, for [`Mixture::forward_fused`].
@@ -273,43 +285,67 @@ impl Mixture {
     ///
     /// `down_e(h_e) * g_e` summed over experts equals `concat_e(h_e * g_e) @ concat_e(down_e)`,
     /// so three `[tokens, n_experts * width]` matmuls replace `3 * n_experts` small ones.
+    ///
+    /// Returns the mixed output, the balance loss, and each expert's share of the routing.
+    /// `noise` is the training generator; only `"sampled-top-k"` routing draws from it,
+    /// and without it every mode routes as it does at inference.
     pub(crate) fn forward_fused(
         &self,
         x: Tensor<3>,
         force_routes: Option<Tensor<3, Int>>,
         fused: &FusedExperts,
+        noise: Option<&mut TrainRng>,
     ) -> (Tensor<3>, Tensor<1>, Tensor<1>) {
         let [batch, seq, d_model] = x.dims();
         let tokens = batch * seq;
         let flat = x.reshape([tokens, d_model]);
-        let (indices, probs, gates) = self.route(flat.clone(), force_routes);
+        let routed = self.route(flat.clone(), force_routes, noise);
         let n_experts = self.experts.len();
         let width = fused.gate.dims()[1] / n_experts;
         let hidden = silu(flat.clone().matmul(fused.gate.clone())) * flat.matmul(fused.up.clone());
-        let scale = gates
+        let scale = routed
+            .gates
             .cast(hidden.dtype())
             .unsqueeze_dim::<3>(2)
             .repeat_dim(2, width)
             .reshape([tokens, n_experts * width]);
         let mixed = (hidden * scale).matmul(fused.down.clone());
-        let slots = slot_fraction(&indices, n_experts, self.top_k);
-        let aux = balance_loss(&probs, &slots, n_experts);
-        (mixed.reshape([batch, seq, d_model]), aux, slots)
+        let aux = balance_loss(&routed.probs, &routed.slots, n_experts);
+        (mixed.reshape([batch, seq, d_model]), aux, routed.slots)
     }
 
-    /// Top-k ids, router probabilities, and the `[tokens, n_experts]` gate matrix.
+    /// Router probabilities turned into per-token expert weights.
+    ///
+    /// Forced routes replace the choice of experts in the top-k modes. Soft routing has
+    /// no choice to replace and ignores them.
     fn route(
         &self,
         flat: Tensor<2>,
         force_routes: Option<Tensor<3, Int>>,
-    ) -> (Tensor<2, Int>, Tensor<2>, Tensor<2>) {
+        noise: Option<&mut TrainRng>,
+    ) -> Routed {
         let tokens = flat.dims()[0];
         let n_experts = self.experts.len();
         let logits = self.router.forward(flat);
-        let probs = softmax(logits, 1);
-        let indices = match force_routes {
-            Some(routes) => routes.reshape([tokens, self.top_k]),
-            None => probs.clone().topk_with_indices(self.top_k, 1).1,
+        let probs = softmax(logits.clone(), 1);
+        if self.routing == Routing::Soft {
+            // The share is left attached to the router so the balance loss, which
+            // multiplies it by the mean probability, becomes `n_experts * sum_i P_i^2`.
+            let slots = probs.clone().mean_dim(0).reshape([n_experts]);
+            return Routed {
+                gates: probs.clone(),
+                probs,
+                slots,
+            };
+        }
+        let indices = match (force_routes, noise) {
+            (Some(routes), _) => routes.reshape([tokens, self.top_k]),
+            (None, Some(rng))
+                if self.routing == Routing::SampledTopK && self.router_noise > 0.0 =>
+            {
+                self.sampled_top_k(logits, rng)
+            }
+            (None, _) => probs.clone().topk_with_indices(self.top_k, 1).1,
         };
         let weights = probs.clone().gather(1, indices.clone());
         let weights = if self.norm_topk {
@@ -319,7 +355,59 @@ impl Mixture {
             weights
         };
         let gates = route_gates(&indices, &weights, n_experts);
-        (indices, probs, gates)
+        let slots = slot_fraction(&indices, n_experts, self.top_k);
+        Routed {
+            probs,
+            gates,
+            slots,
+        }
+    }
+
+    /// Gumbel-top-k: the k largest of `logits + router_noise * Gumbel(0, 1)`.
+    ///
+    /// With `router_noise` at 1 this draws k experts without replacement in proportion to
+    /// the router's probabilities, so an expert just below the cut is still tried and the
+    /// expected loss is smooth in the router weights. The noise is drawn on the host from
+    /// the training generator, one value per token and expert in row-major order, so a
+    /// run repeats for a fixed seed on every backend and resumes from a checkpointed
+    /// generator state.
+    fn sampled_top_k(&self, logits: Tensor<2>, rng: &mut TrainRng) -> Tensor<2, Int> {
+        let [tokens, n_experts] = logits.dims();
+        let noise: Vec<f32> = (0..tokens * n_experts)
+            .map(|_| (rng.gumbel() * self.router_noise) as f32)
+            .collect();
+        let noise = Tensor::<2>::from_data(
+            TensorData::new(noise, [tokens, n_experts]),
+            &logits.device(),
+        );
+        // Only the ids are kept, so the noisy logits stay out of the autodiff graph. The
+        // cast keeps a bf16 model from adding f32 noise to bf16 logits.
+        (logits.detach().cast(DType::F32) + noise)
+            .topk_with_indices(self.top_k, 1)
+            .1
+    }
+
+    /// The experts each token uses, as `[tokens][n_experts]` flags. Tests compare the
+    /// routing modes with it.
+    #[cfg(test)]
+    pub(crate) fn chosen_experts(
+        &self,
+        x: Tensor<3>,
+        noise: Option<&mut TrainRng>,
+    ) -> Vec<Vec<bool>> {
+        let [batch, seq, d_model] = x.dims();
+        let n_experts = self.experts.len();
+        let gates = self
+            .route(x.reshape([batch * seq, d_model]), None, noise)
+            .gates
+            .cast(DType::F32)
+            .into_data()
+            .try_into_vec::<f32>()
+            .expect("gates are f32");
+        gates
+            .chunks(n_experts)
+            .map(|row| row.iter().map(|gate| *gate > 0.0).collect())
+            .collect()
     }
 
     /// The M1 per-expert loop. Tests check the fused path against it.
@@ -332,17 +420,28 @@ impl Mixture {
         let [batch, seq, d_model] = x.dims();
         let tokens = batch * seq;
         let flat = x.reshape([tokens, d_model]);
-        let (indices, probs, gates) = self.route(flat.clone(), force_routes);
+        let routed = self.route(flat.clone(), force_routes, None);
         let n_experts = self.experts.len();
         let mut mixed = Tensor::<2>::zeros([tokens, d_model], &flat.device());
         for (expert_id, expert) in self.experts.iter().enumerate() {
-            let column = gates.clone().narrow(1, expert_id, 1);
+            let column = routed.gates.clone().narrow(1, expert_id, 1);
             mixed = mixed + expert.forward(flat.clone()) * column;
         }
-        let slots = slot_fraction(&indices, n_experts, self.top_k);
-        let aux = balance_loss(&probs, &slots, n_experts);
-        (mixed.reshape([batch, seq, d_model]), aux, slots)
+        let aux = balance_loss(&routed.probs, &routed.slots, n_experts);
+        (mixed.reshape([batch, seq, d_model]), aux, routed.slots)
     }
+}
+
+/// What the router decided for the tokens of one forward.
+struct Routed {
+    /// Router probabilities, `[tokens, n_experts]`.
+    probs: Tensor<2>,
+    /// Per-token expert weights, `[tokens, n_experts]`. Zero for an expert the token
+    /// does not use.
+    gates: Tensor<2>,
+    /// Each expert's share of the routing, `[n_experts]`: its fraction of the top-k
+    /// slots, or its mean router probability under soft routing.
+    slots: Tensor<1>,
 }
 
 /// Concatenated expert weights: gate and up are `[d_model, n_experts * width]`,
@@ -375,6 +474,9 @@ fn slot_fraction(indices: &Tensor<2, Int>, n_experts: usize, top_k: usize) -> Te
 }
 
 /// `n_experts * sum_i f_i P_i`, where `f` is the fraction of top-k slots and `P` is the mean router probability.
+///
+/// Soft routing has no slots and passes `P` itself as `f`, which gives
+/// `n_experts * sum_i P_i^2`. Both forms are 1 when every expert is used equally.
 fn balance_loss(probs: &Tensor<2>, slot_fraction: &Tensor<1>, n_experts: usize) -> Tensor<1> {
     let mean_prob = probs.clone().mean_dim(0).reshape([n_experts]);
     (slot_fraction.clone().cast(mean_prob.dtype()) * mean_prob).sum() * (n_experts as f32)
@@ -412,6 +514,9 @@ pub struct MoeBlock {
     pub attn: Attention,
     pub ffn_norm: RmsNorm,
     pub moe: Mixture,
+    /// [`LoopMindConfig::residual_scale`]: the multiplier on both residual branches.
+    #[module(skip)]
+    pub(crate) residual_scale: f64,
 }
 
 impl MoeBlock {
@@ -421,6 +526,7 @@ impl MoeBlock {
             attn: Attention::new(config, device),
             ffn_norm: rms_norm(config.d_model, config.rms_norm_eps, device),
             moe: Mixture::new(config, device),
+            residual_scale: config.residual_scale,
         }
     }
 
@@ -430,11 +536,23 @@ impl MoeBlock {
         force_routes: Option<Tensor<3, Int>>,
         ctx: &AttnContext,
         fused: &FusedExperts,
+        noise: Option<&mut TrainRng>,
     ) -> (Tensor<3>, Tensor<1>, Tensor<1>) {
-        let x = x.clone() + self.attn.forward(self.attn_norm.forward(x), ctx);
+        let attn_out = self.attn.forward(self.attn_norm.forward(x.clone()), ctx);
+        let x = x + self.scale_branch(attn_out);
         let (ffn_out, aux, slots) =
             self.moe
-                .forward_fused(self.ffn_norm.forward(x.clone()), force_routes, fused);
-        (x + ffn_out, aux, slots)
+                .forward_fused(self.ffn_norm.forward(x.clone()), force_routes, fused, noise);
+        (x + self.scale_branch(ffn_out), aux, slots)
+    }
+
+    /// A residual branch times `residual_scale`. A scale of 1 leaves the branch untouched,
+    /// so the default model runs the same operations as before the option existed.
+    fn scale_branch(&self, branch: Tensor<3>) -> Tensor<3> {
+        if self.residual_scale == 1.0 {
+            branch
+        } else {
+            branch.mul_scalar(self.residual_scale)
+        }
     }
 }

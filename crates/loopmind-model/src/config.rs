@@ -112,6 +112,115 @@ pub struct LoopMindConfig {
     /// Poisson draw.
     #[serde(default)]
     pub fixed_loops: bool,
+    /// How the prelude state `e` re-enters the loop. `"add"` is `s = Core(s) + e` on every
+    /// pass. `"none"` is `s = Core(s)`: the loop still starts at `s = e`, but later passes
+    /// see the input only through the state. The plain looped transformers in the
+    /// literature train this way.
+    ///
+    /// With `"none"` the prelude is trained only through the first pass. A sequence
+    /// that runs more passes than [`Self::bptt_passes`] has its first pass outside the
+    /// backprop window, so it gives the prelude no gradient at all. Keep the window at
+    /// least as long as the loop counts being trained.
+    #[serde(default = "default_inject", skip_serializing_if = "is_default_inject")]
+    pub inject: String,
+    /// Multiplier on both residual branches of every core layer:
+    /// `x + residual_scale * f(norm(x))` for attention and for the feed-forward. The prelude
+    /// and coda are not scaled. Below 1 the state grows more slowly over the loop passes.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub residual_scale: f64,
+    /// How a core layer turns router probabilities into expert weights.
+    ///
+    /// - `"top-k"`: the [`Self::experts_per_token`] most probable experts, with their
+    ///   probabilities renormalized to sum to 1.
+    /// - `"soft"`: every expert, weighted by its router probability, in training and
+    ///   inference alike. Nothing is cut, so the output is a smooth function of the router.
+    /// - `"sampled-top-k"`: training picks the k experts from router logits with Gumbel
+    ///   noise added, which samples experts in proportion to their probabilities instead
+    ///   of always taking the largest. Weights are the noise-free renormalized
+    ///   probabilities. Inference is exactly `"top-k"`.
+    #[serde(
+        default = "default_routing",
+        skip_serializing_if = "is_default_routing"
+    )]
+    pub routing: String,
+    /// Scale of the Gumbel noise that `"sampled-top-k"` adds to the router logits. At 1
+    /// the draw follows the router's probabilities; smaller values stay closer to top-k
+    /// and 0 is top-k. Other routing modes ignore it.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub router_noise: f64,
+    /// Weight of a second training loss read from an earlier loop pass. When above 0, a
+    /// training forward also sends the state after one randomly chosen earlier pass of
+    /// the backprop window through the coda and the head, and the loss is
+    /// `main + deep_supervision * earlier`. This asks every loop count to give a usable
+    /// state, not only the sampled last one. 0 turns it off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub deep_supervision: f64,
+    /// How the load-balancing loss of the loop passes is combined. `"sum"` adds the
+    /// loss of every pass and core layer, so a forward of 4 passes carries 4 times the
+    /// penalty of a forward of 1. `"mean"` divides that sum by the number of passes run,
+    /// so the penalty does not grow with the loop count. Core layers are summed in
+    /// both.
+    #[serde(
+        default = "default_balance_over_passes",
+        skip_serializing_if = "is_default_balance_over_passes"
+    )]
+    pub balance_over_passes: String,
+}
+
+/// Parsed [`LoopMindConfig::inject`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Inject {
+    Add,
+    None,
+}
+
+/// Parsed [`LoopMindConfig::routing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Routing {
+    TopK,
+    Soft,
+    SampledTopK,
+}
+
+// The options above are left out of the serialized config while they hold their
+// defaults, so a checkpoint of the default architecture stores the same `model_toml` as
+// before they existed, and a binary built before them refuses a variant's checkpoint
+// (unknown field) instead of scoring it as the default model.
+
+fn default_inject() -> String {
+    "add".to_owned()
+}
+
+fn default_routing() -> String {
+    "top-k".to_owned()
+}
+
+fn default_balance_over_passes() -> String {
+    "sum".to_owned()
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+fn is_default_inject(value: &str) -> bool {
+    value == "add"
+}
+
+fn is_default_routing(value: &str) -> bool {
+    value == "top-k"
+}
+
+fn is_default_balance_over_passes(value: &str) -> bool {
+    value == "sum"
+}
+
+fn is_one(value: &f64) -> bool {
+    *value == 1.0
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 impl Default for LoopMindConfig {
@@ -140,6 +249,12 @@ impl Default for LoopMindConfig {
             aux_loss_coef: 1e-2,
             state_norm: false,
             fixed_loops: false,
+            inject: default_inject(),
+            residual_scale: 1.0,
+            routing: default_routing(),
+            router_noise: 1.0,
+            deep_supervision: 0.0,
+            balance_over_passes: default_balance_over_passes(),
         }
     }
 }
@@ -163,6 +278,50 @@ impl LoopMindConfig {
     /// Query/key/value head dimension. Valid after [`Self::validate`].
     pub fn head_dim(&self) -> usize {
         self.d_model / self.n_q_heads
+    }
+
+    /// [`Self::inject`] as an enum, or an error for an unknown name.
+    pub(crate) fn inject_mode(&self) -> Result<Inject, ConfigError> {
+        match self.inject.as_str() {
+            "add" => Ok(Inject::Add),
+            "none" => Ok(Inject::None),
+            other => Err(ConfigError::Invalid(format!(
+                "inject must be \"add\" or \"none\", got \"{other}\""
+            ))),
+        }
+    }
+
+    /// [`Self::routing`] as an enum, or an error for an unknown name.
+    pub(crate) fn routing_mode(&self) -> Result<Routing, ConfigError> {
+        match self.routing.as_str() {
+            "top-k" => Ok(Routing::TopK),
+            "soft" => Ok(Routing::Soft),
+            "sampled-top-k" => Ok(Routing::SampledTopK),
+            other => Err(ConfigError::Invalid(format!(
+                "routing must be \"top-k\", \"soft\", or \"sampled-top-k\", got \"{other}\""
+            ))),
+        }
+    }
+
+    /// Whether [`Self::balance_over_passes`] is `"mean"`, or an error for an unknown name.
+    pub(crate) fn balance_mean_over_passes(&self) -> Result<bool, ConfigError> {
+        match self.balance_over_passes.as_str() {
+            "sum" => Ok(false),
+            "mean" => Ok(true),
+            other => Err(ConfigError::Invalid(format!(
+                "balance_over_passes must be \"sum\" or \"mean\", got \"{other}\""
+            ))),
+        }
+    }
+
+    /// Experts that contribute to one token in one core layer: all of them under
+    /// `"soft"` routing, [`Self::experts_per_token`] otherwise.
+    pub fn active_experts_per_token(&self) -> usize {
+        if self.routing == "soft" {
+            self.n_experts
+        } else {
+            self.experts_per_token
+        }
     }
 
     /// Check architecture invariants used by the census and the future forward pass.
@@ -225,6 +384,22 @@ impl LoopMindConfig {
                 "aux_loss_coef must be finite and greater than or equal to 0",
             ));
         }
+        self.inject_mode()?;
+        self.routing_mode()?;
+        self.balance_mean_over_passes()?;
+        if !(self.residual_scale.is_finite() && self.residual_scale > 0.0) {
+            return Err(invalid("residual_scale must be finite and greater than 0"));
+        }
+        if !(self.router_noise.is_finite() && self.router_noise >= 0.0) {
+            return Err(invalid(
+                "router_noise must be finite and greater than or equal to 0",
+            ));
+        }
+        if !(self.deep_supervision.is_finite() && self.deep_supervision >= 0.0) {
+            return Err(invalid(
+                "deep_supervision must be finite and greater than or equal to 0",
+            ));
+        }
         Ok(())
     }
 
@@ -278,6 +453,114 @@ mod tests {
         let mut text = toml::to_string(&LoopMindConfig::default()).unwrap();
         text.push_str("\nextra = 1\n");
         assert!(LoopMindConfig::from_toml_str(&text).is_err());
+    }
+
+    /// A checkpoint written before these options existed has none of their keys.
+    #[test]
+    fn a_config_without_the_variant_keys_is_the_default_and_serializes_without_them() {
+        let text = toml::to_string(&LoopMindConfig::default()).unwrap();
+        for key in [
+            "inject",
+            "residual_scale",
+            "routing",
+            "router_noise",
+            "deep_supervision",
+            "balance_over_passes",
+        ] {
+            assert!(!text.contains(key), "default config wrote {key}:\n{text}");
+        }
+        let loaded = LoopMindConfig::from_toml_str(&text).unwrap();
+        assert_eq!(loaded, LoopMindConfig::default());
+        assert_eq!(loaded.inject, "add");
+        assert_eq!(loaded.residual_scale, 1.0);
+        assert_eq!(loaded.routing, "top-k");
+        assert_eq!(loaded.router_noise, 1.0);
+        assert_eq!(loaded.deep_supervision, 0.0);
+        assert_eq!(loaded.balance_over_passes, "sum");
+        assert!(!loaded.balance_mean_over_passes().unwrap());
+        assert_eq!(loaded.inject_mode().unwrap(), Inject::Add);
+        assert_eq!(loaded.routing_mode().unwrap(), Routing::TopK);
+    }
+
+    #[test]
+    fn variant_keys_parse_and_roundtrip() {
+        let mut text = toml::to_string(&LoopMindConfig::default()).unwrap();
+        text.push_str(
+            "inject = \"none\"\nresidual_scale = 0.5\nrouting = \"sampled-top-k\"\n\
+             router_noise = 0.25\ndeep_supervision = 0.5\nbalance_over_passes = \"mean\"\n",
+        );
+        let loaded = LoopMindConfig::from_toml_str(&text).unwrap();
+        assert_eq!(loaded.inject_mode().unwrap(), Inject::None);
+        assert_eq!(loaded.residual_scale, 0.5);
+        assert_eq!(loaded.routing_mode().unwrap(), Routing::SampledTopK);
+        assert_eq!(loaded.router_noise, 0.25);
+        assert_eq!(loaded.deep_supervision, 0.5);
+        assert!(loaded.balance_mean_over_passes().unwrap());
+        let again = LoopMindConfig::from_toml_str(&toml::to_string(&loaded).unwrap()).unwrap();
+        assert_eq!(again, loaded);
+
+        let soft = LoopMindConfig {
+            routing: "soft".into(),
+            ..LoopMindConfig::default()
+        };
+        assert_eq!(soft.routing_mode().unwrap(), Routing::Soft);
+        assert_eq!(soft.active_experts_per_token(), soft.n_experts);
+        assert_eq!(
+            LoopMindConfig::default().active_experts_per_token(),
+            LoopMindConfig::default().experts_per_token
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_variant_names_and_bad_scales() {
+        let cases: [(LoopMindConfig, &str); 6] = [
+            (
+                LoopMindConfig {
+                    balance_over_passes: "average".into(),
+                    ..LoopMindConfig::default()
+                },
+                "balance_over_passes",
+            ),
+            (
+                LoopMindConfig {
+                    inject: "concat".into(),
+                    ..LoopMindConfig::default()
+                },
+                "inject",
+            ),
+            (
+                LoopMindConfig {
+                    routing: "topk".into(),
+                    ..LoopMindConfig::default()
+                },
+                "routing",
+            ),
+            (
+                LoopMindConfig {
+                    residual_scale: 0.0,
+                    ..LoopMindConfig::default()
+                },
+                "residual_scale",
+            ),
+            (
+                LoopMindConfig {
+                    router_noise: -1.0,
+                    ..LoopMindConfig::default()
+                },
+                "router_noise",
+            ),
+            (
+                LoopMindConfig {
+                    deep_supervision: f64::NAN,
+                    ..LoopMindConfig::default()
+                },
+                "deep_supervision",
+            ),
+        ];
+        for (config, field) in cases {
+            let err = config.validate().unwrap_err();
+            assert!(err.to_string().contains(field), "{err}");
+        }
     }
 
     #[test]

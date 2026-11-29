@@ -10,8 +10,14 @@
 //!
 //! `Core` is the two shared MoE layers. Each layer is pre-norm attention, then pre-norm SwiGLU.
 //! Training samples `r` per sequence from a clamped Poisson and detaches passes that sit outside
-//! the last `bptt_passes` iterations. Sampled batches run one sequence at a time so each row has
-//! its own loop count.
+//! the last `bptt_passes` iterations. Each row of a sampled batch has its own loop count; rows
+//! that drew the same count run together in one forward.
+//!
+//! Optional variants, all off by default: [`LoopMindConfig::inject`] drops the `+ e`,
+//! [`LoopMindConfig::residual_scale`] shrinks the core's residual branches,
+//! [`LoopMindConfig::routing`] changes how experts are picked,
+//! [`LoopMindConfig::deep_supervision`] adds a training loss on an earlier pass, and
+//! [`LoopMindConfig::balance_over_passes`] averages the balance loss over passes.
 
 use std::path::Path;
 
@@ -21,7 +27,7 @@ use burn::tensor::{Int, Tensor, TensorData};
 use serde::Serialize;
 
 use crate::blocks::{rms_norm, AttnContext, DenseBlock, FusedExperts, MoeBlock};
-use crate::config::LoopMindConfig;
+use crate::config::{Inject, LoopMindConfig};
 use crate::rng::TrainRng;
 
 /// Logits and the scaled load-balancing loss for one forward.
@@ -29,12 +35,29 @@ use crate::rng::TrainRng;
 pub struct ForwardOutput {
     /// `[batch, seq, vocab]`.
     pub logits: Tensor<3>,
-    /// Scalar load-balancing loss already multiplied by [`LoopMindConfig::aux_loss_coef`].
+    /// Scalar load-balancing loss already multiplied by [`LoopMindConfig::aux_loss_coef`]:
+    /// summed over core layers, and summed or averaged over loop passes as
+    /// [`LoopMindConfig::balance_over_passes`] says.
     pub aux_loss: Tensor<1>,
     /// Loop count used for each batch row.
     pub loops: Vec<usize>,
-    /// Mean fraction of top-k slots per expert, one vector per core layer, averaged over loop passes.
+    /// Mean fraction of top-k slots per expert, one vector per core layer, averaged over loop
+    /// passes. Under `"soft"` routing it is each expert's mean router probability instead.
     pub expert_slots: Vec<Vec<f32>>,
+    /// Logits read from an earlier loop pass, for [`LoopMindConfig::deep_supervision`].
+    /// `None` at inference, when the option is off, and when no row had an earlier pass.
+    pub earlier: Option<EarlierLogits>,
+}
+
+/// Logits of the state after an earlier loop pass, sent through the coda and the head.
+#[derive(Debug)]
+pub struct EarlierLogits {
+    /// `[rows.len(), seq, vocab]`.
+    pub logits: Tensor<3>,
+    /// The batch row behind each row of `logits`, ascending. A row is missing when its
+    /// backprop window held a single pass, which leaves no earlier pass to read.
+    /// Rows that ran together read the same earlier pass.
+    pub rows: Vec<usize>,
 }
 
 /// The LoopMind network. Burn types stay in this crate's API.
@@ -85,53 +108,103 @@ impl LoopMind {
         }
     }
 
-    /// Inference forward. `loops` is the dial `r` and is not truncated.
+    /// Inference forward. `loops` is the dial `r` and is not truncated. Routing adds no
+    /// noise and no earlier-pass logits are computed.
     pub fn forward(&self, tokens: Tensor<2, Int>, loops: usize) -> ForwardOutput {
-        self.forward_opts(tokens, loops, false, None)
+        self.forward_opts(tokens, loops, false, None, None)
     }
 
     /// Training forward at a fixed `r`, detaching passes outside the last `bptt_passes`.
+    ///
+    /// It has no generator, so it leaves out the two training options that draw random
+    /// numbers: `"sampled-top-k"` routes as plain top-k, and there are no earlier-pass
+    /// logits. DPO trains through this path, so the policy routes by the same rule as
+    /// its frozen reference. Use [`Self::forward_train_rng`] for the full training forward.
     pub fn forward_train_at(
         &self,
         tokens: Tensor<2, Int>,
         loops: usize,
         force_routes: Option<Tensor<3, Int>>,
     ) -> ForwardOutput {
-        self.forward_opts(tokens, loops, true, force_routes)
+        self.forward_opts(tokens, loops, true, force_routes, None)
+    }
+
+    /// [`Self::forward_train_at`] with the training generator: `"sampled-top-k"` routing
+    /// draws its noise from `rng`, and [`LoopMindConfig::deep_supervision`] draws the
+    /// earlier pass it reads. With both options off nothing is drawn.
+    pub fn forward_train_rng(
+        &self,
+        tokens: Tensor<2, Int>,
+        loops: usize,
+        force_routes: Option<Tensor<3, Int>>,
+        rng: &mut TrainRng,
+    ) -> ForwardOutput {
+        self.forward_opts(tokens, loops, true, force_routes, Some(rng))
     }
 
     /// Sample one loop count per sequence, then run truncated backprop through the tail.
+    ///
+    /// Every loop count is drawn first, in row order. Rows that drew the same count then
+    /// run together as one batch, so a micro-batch costs one forward per distinct count
+    /// and a single forward under [`LoopMindConfig::fixed_loops`]. Groups run in the order
+    /// their count first appears, and the logits come back in the original row order.
+    ///
+    /// The balance loss and the expert shares are averaged over rows: each group's values
+    /// are weighted by its row count. The shares come out the same as running the rows
+    /// one at a time. The balance loss does not quite: within a group it multiplies usage
+    /// and mean router probability taken over all the group's tokens, where separate rows
+    /// would each multiply their own and then be averaged. A group of one row is exactly
+    /// the single-row forward.
+    ///
+    /// The rows of a group also share their draws for the optional variants: one
+    /// earlier pass for [`LoopMindConfig::deep_supervision`], and one block of routing
+    /// noise covering the group's tokens.
     pub fn forward_sampled(&self, tokens: Tensor<2, Int>, rng: &mut TrainRng) -> ForwardOutput {
         let batch = tokens.dims()[0];
-        let mut logits = Vec::with_capacity(batch);
+        let loops: Vec<usize> = (0..batch)
+            .map(|_| rng.training_loops(&self.config))
+            .collect();
+        let mut logits = Vec::new();
+        let mut earlier = Vec::new();
         let mut aux_sum: Option<Tensor<1>> = None;
-        let mut loops = Vec::with_capacity(batch);
         let mut slot_sum: Vec<Vec<f32>> = Vec::new();
-        for index in 0..batch {
-            let row = tokens.clone().narrow(0, index, 1);
-            let r = rng.training_loops(&self.config);
-            let out = self.forward_opts(row, r, true, None);
-            logits.push(out.logits);
-            aux_sum = Some(match aux_sum {
-                Some(sum) => sum + out.aux_loss,
-                None => out.aux_loss,
-            });
+        for (r, rows) in rows_by_loop_count(&loops) {
+            let group = Tensor::cat(
+                rows.iter()
+                    .map(|row| tokens.clone().narrow(0, *row, 1))
+                    .collect(),
+                0,
+            );
+            let mut out = self.forward_opts(group, r, true, None, Some(&mut *rng));
+            let mut aux = out.aux_loss;
+            if rows.len() > 1 {
+                let weight = rows.len() as f32;
+                aux = aux.mul_scalar(weight);
+                scale_slots(&mut out.expert_slots, weight);
+            }
+            aux_sum = Some(add_aux(aux_sum, aux));
             if slot_sum.is_empty() {
                 slot_sum = out.expert_slots;
             } else {
                 add_slots(&mut slot_sum, &out.expert_slots);
             }
-            loops.push(r);
+            if let Some(read) = out.earlier {
+                earlier.push((rows.clone(), read.logits));
+            }
+            logits.push((rows, out.logits));
         }
         scale_slots(&mut slot_sum, 1.0 / batch as f32);
         let aux_loss = aux_sum
             .unwrap_or_else(|| Tensor::<1>::zeros([1], &tokens.device()))
             .mul_scalar(1.0 / batch as f32);
+        let (_, logits) = rows_in_order(logits).expect("a batch has at least one row");
+        let earlier = rows_in_order(earlier).map(|(rows, logits)| EarlierLogits { logits, rows });
         ForwardOutput {
-            logits: Tensor::cat(logits, 0),
+            logits,
             aux_loss,
             loops,
             expert_slots: slot_sum,
+            earlier,
         }
     }
 
@@ -146,7 +219,9 @@ impl LoopMind {
         let ctx =
             AttnContext::new(&self.config, batch, seq, &embedded.device()).cast(embedded.dtype());
         let e = dense_stack(&self.prelude, embedded, &ctx);
-        let (state, _, _) = self.recur(e, loops, usize::MAX, None, &ctx);
+        let state = self
+            .recur(e, loops, usize::MAX, None, &ctx, None, None)
+            .state;
         let hidden = self
             .final_norm
             .forward(dense_stack(&self.coda, state, &ctx))
@@ -154,14 +229,22 @@ impl LoopMind {
         tied_logits(hidden, &self.embed).reshape([batch, self.config.vocab_size])
     }
 
+    /// `truncate` marks a training forward. `rng` is the training generator, present
+    /// only on training forwards; the routing noise and the earlier-pass logits both
+    /// need it, so inference, validation, scoring, and generation never get either.
     fn forward_opts(
         &self,
         tokens: Tensor<2, Int>,
         loops: usize,
         truncate: bool,
         force_routes: Option<Tensor<3, Int>>,
+        mut rng: Option<&mut TrainRng>,
     ) -> ForwardOutput {
         assert!(loops >= 1, "loop count must be at least 1");
+        assert!(
+            truncate || rng.is_none(),
+            "only a training forward takes the training generator"
+        );
         let bptt = if truncate {
             self.config.bptt_passes
         } else {
@@ -172,20 +255,51 @@ impl LoopMind {
         let ctx =
             AttnContext::new(&self.config, batch, seq, &embedded.device()).cast(embedded.dtype());
         let e = dense_stack(&self.prelude, embedded, &ctx);
-        let (state, aux, slot_sums) = self.recur(e, loops, bptt, force_routes, &ctx);
-        let hidden = self
-            .final_norm
-            .forward(dense_stack(&self.coda, state, &ctx));
-        let logits = tied_logits(hidden, &self.embed);
-        let aux_loss = aux.mul_scalar(self.config.aux_loss_coef);
+        // Deep supervision reads one pass of the backprop window other than the last,
+        // each with equal chance. A window of one pass has no such pass.
+        let window = loops.min(bptt);
+        let tap = match rng.as_deref_mut() {
+            Some(rng) if self.config.deep_supervision > 0.0 && window >= 2 => {
+                Some(rng.below(window - 1))
+            }
+            _ => None,
+        };
+        let run = self.recur(e, loops, bptt, force_routes, &ctx, rng, tap);
+        let logits = self.read_out(run.state, &ctx);
+        let earlier = run.tapped.map(|state| EarlierLogits {
+            logits: self.read_out(state, &ctx),
+            rows: (0..batch).collect(),
+        });
+        // `"mean"` divides the summed balance loss by the passes run, tracked or not.
+        let mean_over_passes = self
+            .config
+            .balance_mean_over_passes()
+            .expect("balance_over_passes failed validation");
+        let aux_scale = if mean_over_passes {
+            self.config.aux_loss_coef / loops as f64
+        } else {
+            self.config.aux_loss_coef
+        };
+        let aux_loss = run.aux.mul_scalar(aux_scale);
         ForwardOutput {
             logits,
             aux_loss,
             loops: vec![loops],
-            expert_slots: slots_to_host(slot_sums, loops),
+            expert_slots: slots_to_host(run.slot_sums, loops),
+            earlier,
         }
     }
 
+    /// Coda, final norm, and the tied head: the logits a loop state stands for.
+    fn read_out(&self, state: Tensor<3>, ctx: &AttnContext) -> Tensor<3> {
+        let hidden = self.final_norm.forward(dense_stack(&self.coda, state, ctx));
+        tied_logits(hidden, &self.embed)
+    }
+
+    /// Run the loop. `noise` is the training generator for `"sampled-top-k"` routing.
+    /// `tap` is the index, among the passes inside the backprop window, of a pass whose
+    /// state is also returned.
+    #[allow(clippy::too_many_arguments)]
     fn recur(
         &self,
         e: Tensor<3>,
@@ -193,12 +307,16 @@ impl LoopMind {
         bptt: usize,
         force_routes: Option<Tensor<3, Int>>,
         ctx: &AttnContext,
-    ) -> (Tensor<3>, Tensor<1>, Vec<Tensor<1>>) {
+        mut noise: Option<&mut TrainRng>,
+        tap: Option<usize>,
+    ) -> LoopRun {
+        let inject = self.config.inject_mode().expect("inject failed validation");
         let tracked = loops.min(bptt);
         let untracked = loops - tracked;
         let mut state = e.clone();
         let mut aux: Option<Tensor<1>> = None;
         let mut slot_sum: Vec<Tensor<1>> = Vec::new();
+        let mut tapped = None;
         if untracked > 0 {
             // Passes before the backprop window get no gradient. Detaching their output was not
             // enough: autodiff still held their activations until backward, so memory grew with
@@ -213,11 +331,16 @@ impl LoopMind {
             let mut plain_state = plain_e.clone();
             let mut plain_aux: Option<Tensor<1>> = None;
             for _ in 0..untracked {
-                let (core_out, pass_aux, pass_slots) =
-                    plain.apply_core(plain_state, routes.clone(), &plain_ctx, &plain_fused);
+                let (core_out, pass_aux, pass_slots) = plain.apply_core(
+                    plain_state,
+                    routes.clone(),
+                    &plain_ctx,
+                    &plain_fused,
+                    noise.as_deref_mut(),
+                );
                 plain_aux = Some(add_aux(plain_aux, pass_aux));
                 slot_sum = add_slot_tensors(slot_sum, pass_slots);
-                plain_state = plain.inject(core_out, plain_e.clone());
+                plain_state = plain.inject(inject, core_out, &plain_e);
             }
             let tracked_device = e.is_autodiff();
             state = if tracked_device {
@@ -229,21 +352,38 @@ impl LoopMind {
         }
         // The core is shared across passes, so its expert weights are concatenated once.
         let fused: Vec<FusedExperts> = self.core.iter().map(|layer| layer.moe.fuse()).collect();
-        for _ in 0..tracked {
-            let (core_out, pass_aux, pass_slots) =
-                self.apply_core(state, force_routes.clone(), ctx, &fused);
+        for pass in 0..tracked {
+            let (core_out, pass_aux, pass_slots) = self.apply_core(
+                state,
+                force_routes.clone(),
+                ctx,
+                &fused,
+                noise.as_deref_mut(),
+            );
             slot_sum = add_slot_tensors(slot_sum, pass_slots);
             aux = Some(add_aux(aux, pass_aux));
-            state = self.inject(core_out, e.clone());
+            state = self.inject(inject, core_out, &e);
+            if tap == Some(pass) {
+                tapped = Some(state.clone());
+            }
         }
         let aux = aux.unwrap_or_else(|| Tensor::<1>::zeros([1], &state.device()));
-        (state, aux, slot_sum)
+        LoopRun {
+            state,
+            aux,
+            slot_sums: slot_sum,
+            tapped,
+        }
     }
 
-    /// The state after a pass: the core's output with the prelude state added back, then
-    /// normalized when [`LoopMindConfig::state_norm`] is on.
-    fn inject(&self, core_out: Tensor<3>, e: Tensor<3>) -> Tensor<3> {
-        let state = core_out + e;
+    /// The state after a pass: the core's output, with the prelude state added back
+    /// unless [`LoopMindConfig::inject`] is `"none"`, then normalized when
+    /// [`LoopMindConfig::state_norm`] is on.
+    fn inject(&self, mode: Inject, core_out: Tensor<3>, e: &Tensor<3>) -> Tensor<3> {
+        let state = match mode {
+            Inject::Add => core_out + e.clone(),
+            Inject::None => core_out,
+        };
         match &self.state_norm {
             Some(norm) => norm.forward(state),
             None => state,
@@ -256,12 +396,18 @@ impl LoopMind {
         force_routes: Option<Tensor<3, Int>>,
         ctx: &AttnContext,
         fused: &[FusedExperts],
+        mut noise: Option<&mut TrainRng>,
     ) -> (Tensor<3>, Tensor<1>, Vec<Tensor<1>>) {
         let mut aux: Option<Tensor<1>> = None;
         let mut slots = Vec::with_capacity(self.core.len());
         for (layer, weights) in self.core.iter().zip(fused) {
-            let (next, layer_aux, layer_slots) =
-                layer.forward(hidden, force_routes.clone(), ctx, weights);
+            let (next, layer_aux, layer_slots) = layer.forward(
+                hidden,
+                force_routes.clone(),
+                ctx,
+                weights,
+                noise.as_deref_mut(),
+            );
             hidden = next;
             aux = Some(add_aux(aux, layer_aux));
             slots.push(layer_slots.detach());
@@ -359,6 +505,18 @@ impl LoopMind {
     }
 }
 
+/// What [`LoopMind::recur`] hands back.
+struct LoopRun {
+    /// The state after the last pass.
+    state: Tensor<3>,
+    /// Unscaled balance loss summed over passes and core layers.
+    aux: Tensor<1>,
+    /// Per-layer expert shares summed over passes.
+    slot_sums: Vec<Tensor<1>>,
+    /// The state after the tapped pass, when one was asked for.
+    tapped: Option<Tensor<3>>,
+}
+
 fn dense_stack(layers: &[DenseBlock], mut hidden: Tensor<3>, ctx: &AttnContext) -> Tensor<3> {
     for layer in layers {
         hidden = layer.forward(hidden, ctx);
@@ -373,6 +531,36 @@ fn tied_logits(hidden: Tensor<3>, embed: &Embedding) -> Tensor<3> {
         .reshape([batch * seq, d_model])
         .matmul(weight)
         .reshape([batch, seq, embed.weight.dims()[0]])
+}
+
+/// Row indices grouped by loop count, in the order each count first appears. Rows
+/// within a group are ascending.
+fn rows_by_loop_count(loops: &[usize]) -> Vec<(usize, Vec<usize>)> {
+    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (row, count) in loops.iter().enumerate() {
+        match groups.iter_mut().find(|(r, _)| r == count) {
+            Some((_, rows)) => rows.push(row),
+            None => groups.push((*count, vec![row])),
+        }
+    }
+    groups
+}
+
+/// Logits computed group by group, put back in ascending row order. Each part is the
+/// rows it holds and their `[rows.len(), seq, vocab]` logits. `None` when there are no parts.
+fn rows_in_order(mut parts: Vec<(Vec<usize>, Tensor<3>)>) -> Option<(Vec<usize>, Tensor<3>)> {
+    if parts.len() <= 1 {
+        return parts.pop();
+    }
+    let mut slices: Vec<(usize, Tensor<3>)> = Vec::new();
+    for (rows, logits) in parts {
+        for (at, row) in rows.into_iter().enumerate() {
+            slices.push((row, logits.clone().narrow(0, at, 1)));
+        }
+    }
+    slices.sort_by_key(|(row, _)| *row);
+    let (rows, slices): (Vec<usize>, Vec<Tensor<3>>) = slices.into_iter().unzip();
+    Some((rows, Tensor::cat(slices, 0)))
 }
 
 fn add_slots(acc: &mut [Vec<f32>], next: &[Vec<f32>]) {
