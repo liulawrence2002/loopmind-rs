@@ -183,7 +183,17 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 
 ### 5.5 More loops at inference
 
-**[pending]** Held-out loss and BLiMP against `r` for mean 4 and mean 8 (`fig-loss-50m.svg`). The question is whether `r` above the training mean helps, holds, or hurts, and whether deeper training changes that.
+Held-out loss at 50M tokens, on the full validation split:
+
+| Trained with | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Loop mean 4 | 4.321 | 4.219 | **4.200** | 4.235 | 4.300 | 4.375 |
+| Loop mean 8 | 4.568 | 4.359 | 4.272 | **4.257** | 4.287 | 4.337 |
+
+- **The best loop count follows the training mean.** Each model is best at the mean it trained with, 4 and 8.
+- **Past its mean, each model degrades slowly and stays stable.** The mean-8 model at `r = 32` is 0.08 worse than at its best.
+- **Training deeper did not help at this budget.** The mean-8 model's best loss is 0.057 worse than the mean-4 model's, and it is much worse at few loops (0.25 at `r = 1`). It also trained slower, at 8,100 tokens/s against 11,700, though part of that gap is other jobs sharing the CPU during its run. Under rule 2, mean 4 stays for the 500M run.
+- **Neither model gains from loops beyond what it trained with.** At 50M tokens, the loop count is not a dial that buys accuracy at inference.
 
 ### 5.6 500M tokens
 
@@ -203,6 +213,7 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 - **Tokens are fixed, not compute.** Comparisons hold the token count fixed. LoopMind at `r = 4` spends about 2.5 times the training compute per token of the no-recurrence model, which is why the unshared model, matched on compute, is included.
 - **Near-chance tasks.** After 50M tokens, seven of the eight benchmarks are at or near chance, so the 50M comparisons rest on held-out loss and BLiMP. Lower loss does not by itself show better answers.
 - **Short SFT.** The instruction tuning is 8,000 steps over a sample of two English datasets. FABLE's held-out questions favor its own answer formats.
+- **Some speed figures are low.** From the mean-8 run on, CPU analysis jobs ([weight-study.md](weight-study.md)) ran beside training and cost it roughly 15% of its speed. Training-speed figures for those runs are not comparable with the first three.
 - **Laptop hardware.** Throughput figures come from one laptop GPU in f32, with batch-1 micro-steps, because each sequence has its own `r`. They do not reflect what the architecture could reach on server hardware.
 
 ## 7. Reproducing
