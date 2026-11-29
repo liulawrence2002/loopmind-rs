@@ -118,21 +118,28 @@ def base_overrides() -> tuple[list[str], list[str]]:
     return overrides, notes
 
 
+RETEST = "wp-r2b-w8"
+
+
 def plan():
     """What the base control decided for the variants trained after it, or None while the
     control has no result (docs/whitepaper.md, Section 4.6).
 
     `fixed`: the fixed loop count stays unless the control is more than 0.01 worse than
-    state normalization alone. `wide`: eight active experts stay only if the top-8 run has
-    a lower loss than the control.
+    state normalization alone. `wide`: eight active experts stay only if they lower the
+    loss on the base in use. With the fixed count kept, that is the top-8 run against the
+    control. With it dropped, the base has changed, so top-8 is trained again on the new
+    base (`wp-r2b-w8`) and compared with state normalization alone; `width_pending` is
+    true until that run has a result.
     """
     control, norm, wide = loss("wp-r2-base"), loss("wp-abl-statenorm"), loss("wp-r2-w8")
     if control is None:
         return None
-    return {
-        "fixed": norm is None or control <= norm + 0.01,
-        "wide": wide is not None and wide < control,
-    }
+    fixed = norm is None or control <= norm + 0.01
+    if fixed:
+        return {"fixed": True, "wide": wide is not None and wide < control, "width_pending": False}
+    retest = loss(RETEST)
+    return {"fixed": False, "wide": retest is not None and retest < norm, "width_pending": retest is None}
 
 
 def original_overrides(stage: str, base: list[str]) -> list[str]:
@@ -158,6 +165,11 @@ def variant_overrides(stage: str, base: list[str]) -> list[str]:
     kept = [item for item in planned_base(base) if not (stage in NO_STATE_NORM and item.startswith("state_norm"))]
     own = [item for item in VARIANTS[stage] if decided["wide"] or item not in WIDE]
     return merge(kept, own)
+
+
+def retest_overrides(base: list[str]) -> list[str]:
+    """Top-8 on the base without the fixed loop count."""
+    return merge(planned_base(base), WIDE)
 
 
 def stage_name(stage: str, base: list[str]) -> str:
@@ -199,9 +211,11 @@ def final_choice(first_base: list[str]) -> tuple[list[str], str, list[str]]:
     chosen, extra = incumbent, []
     notes.append(f"start from {incumbent} at {loss(incumbent):.3f}")
     # Width: eight active experts cost nothing in training here, so any improvement counts.
-    if loss("wp-r2-w8") is not None and loss("wp-r2-w8") < loss(incumbent):
-        chosen, extra = "wp-r2-w8", list(WIDE)
-        notes.append(f"top-8 adopted at {loss('wp-r2-w8'):.3f}")
+    # The run on the base in use decides: the retest when the fixed count was dropped.
+    width_run = RETEST if decided is not None and not decided["fixed"] else "wp-r2-w8"
+    if loss(width_run) is not None and loss(width_run) < loss(incumbent):
+        chosen, extra = width_run, list(WIDE)
+        notes.append(f"top-8 adopted at {loss(width_run):.3f} ({width_run})")
     # Routing, recipe, deep supervision, balance: each must beat the current choice by T.
     def winners(stages):
         return [stage for stage in stages if beats(named[stage], chosen, margin)]
@@ -228,6 +242,8 @@ def final_choice(first_base: list[str]) -> tuple[list[str], str, list[str]]:
     if not picked:
         if chosen == "wp-r2-w8":
             return original_overrides("wp-r2-w8", first_base), chosen, notes
+        if chosen == RETEST:
+            return retest_overrides(first_base), chosen, notes
         # The base may combine settings that were only ever trained apart.
         settings = merge(base, extra)
         same = sorted(settings) == sorted(trained_as[incumbent])
@@ -268,7 +284,16 @@ def main() -> None:
     elif command == "variants":
         # stage, then its settings, one variant per line, for the shell to loop over.
         base = read_base()
+        # The list grows as results land: the control first, then the width retest if the
+        # control dropped the fixed loop count. The shell reads it again after every run.
+        decided = plan()
         for stage in VARIANTS:
+            if decided is None and stage not in ("wp-r2-base", "wp-r2-w8"):
+                break
+            if stage == "wp-r2-soft" and decided is not None and not decided["fixed"]:
+                print(RETEST, " ".join(retest_overrides(base)))
+                if decided["width_pending"]:
+                    break
             print(stage_name(stage, base), " ".join(variant_overrides(stage, base)))
     elif command == "twin":
         # The no-loop twin of a settings list given as arguments.
