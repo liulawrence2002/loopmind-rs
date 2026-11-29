@@ -356,7 +356,7 @@ The losses differ by 0.003, so the threshold of [Section 4.6](#46-decision-rules
 - **Tokens are fixed, not compute.** Comparisons hold the token count fixed. LoopMind at `r = 4` spends about 2.5 times the training compute per token of the no-recurrence model, which is why the unshared model, matched on compute, is included.
 - **Near-chance tasks.** After 50M tokens, seven of the eight benchmarks are at or near chance, so the 50M comparisons rest on held-out loss and BLiMP. Lower loss does not by itself show better answers.
 - **Short SFT.** The instruction tuning is 8,000 steps over a sample of two English datasets. FABLE's held-out questions favor its own answer formats.
-- **Some speed figures are low.** From the mean-8 run on, CPU analysis jobs ([weight-study.md](weight-study.md)) ran beside training and cost it roughly 15% of its speed. Training-speed figures for those runs are not comparable with the first three.
+- **Some speed figures are low.** From the mean-8 run on, CPU analysis jobs ([weight-study.md](weight-study.md)) ran beside training and cost it roughly 15% of its speed. Training-speed figures for those runs are not comparable with the first three. The laptop also clocks its CPU down when it overheats, which showed as one 20-minute stretch at under half speed during the 2-loop plain run and as shorter dips before it; `scripts/thermal_guard.sh` now pauses the analysis jobs when that happens. None of this changes a loss: every run sees the same tokens in the same order.
 - **Laptop hardware.** Throughput figures come from one laptop GPU in f32, with batch-1 micro-steps, because each sequence has its own `r`. They do not reflect what the architecture could reach on server hardware.
 
 ## 7. Reproducing
