@@ -90,12 +90,12 @@ All four use the same tokenizer, data, optimizer, and schedule. They differ only
 | Top-8, no loop | the same model run once | what the loop adds at that width |
 | Soft | every expert weighted by its router probability; no hard cut | whether the routing discontinuity hurts training |
 | Sampled | in training, experts drawn in proportion to router probability (Gumbel top-k) | the same, keeping sparse inference |
-| Plain, 4 loops | top-8, no re-injection of the input, residual branches halved | the recipe published small looped models use |
+| Plain, 4 loops | no re-injection of the input, residual branches halved, a fixed 4 loops | the recipe published small looped models use |
 | Plain, 2 loops | the same at a fixed 2 loops with full backpropagation | the same, at the depth those papers use |
-| Deep supervision | top-8, plus a loss on one earlier pass | whether every pass needs its own training signal |
-| Averaged balance loss | top-8, balance penalty averaged over passes | an asymmetry found in review: the penalty was summed over passes, so the looped model carried four times the no-loop model's |
+| Deep supervision | a loss on one earlier pass, at half weight | whether every pass needs its own training signal |
+| Averaged balance loss | balance penalty averaged over passes | an asymmetry found in review: the penalty was summed over passes, so the looped model carried four times the no-loop model's |
 
-The control and the first top-8 run have a fixed loop count of 4 and state normalization. The control showed that pair to be worse than state normalization alone, so the variants after it start from state normalization with a variable loop count ([Section 4.6](#46-decision-rules)). The two plain recipes keep a fixed count, which they need. All keep the looped core and the mixture of experts. Three models are named in the rest of the paper: "the looped model", the configuration these runs select; "its twin", the same model run once; and "the single-pass baseline", whichever of the twin and the plain no-recurrence model has the lower held-out loss at 50M tokens. The 500M comparison is between the looped model and the baseline.
+The control and the first top-8 run have a fixed loop count of 4 and state normalization. The control showed that pair to be worse than state normalization alone, so the variants after it start from state normalization with a variable loop count ([Section 4.6](#46-decision-rules)). The two plain recipes keep a fixed count, which they need. The plain, deep-supervision, sampled-routing and balance variants were first defined with 8 active experts; after the width retest they trained with 2 ([Section 4.6](#46-decision-rules)). All keep the looped core and the mixture of experts. Three models are named in the rest of the paper: "the looped model", the configuration these runs select; "its twin", the same model run once; and "the single-pass baseline", whichever of the twin and the plain no-recurrence model has the lower held-out loss at 50M tokens. The 500M comparison is between the looped model and the baseline.
 
 ## 4. Setup
 
@@ -117,7 +117,7 @@ The mix is FineWeb-Edu 53%, Cosmopedia v2 25%, Simple English Wikipedia 10%, Tin
 | Sequences per forward pass | 1. With a fixed loop count several sequences can share a pass, but on this GPU two at a time trained 14% slower and four ran out of memory |
 | Hardware | one RTX 4070 Laptop GPU (8 GB); Rust 1.100 with Burn 0.22 on CUDA |
 
-Each run uses seed 42 and one epoch. The main 50M pair, LoopMind (mean 4) and no recurrence, is also trained at seed 7, which changes the initialization, the data order, and the sampled loop counts. Validation measures next-token loss on 64 held-out pretrain sequences at fixed `r`.
+Each run uses seed 42 and one epoch. The no-recurrence model is also trained at seed 7, which changes the initialization and the data order; its gap to seed 42 sets the threshold of [Section 4.6](#46-decision-rules). The looped model chosen for the 500M runs gets a seed-7 run too, which also changes its sampled loop counts. Validation measures next-token loss on 64 held-out pretrain sequences at fixed `r`.
 
 ### 4.3 Held-out loss
 
@@ -235,7 +235,7 @@ At 50M tokens, on the full validation split:
 | --- | ---: | ---: |
 | LoopMind (mean 4), best `r` (4) | 4.200 | 11,700 |
 | LoopMind (mean 4), `r = 1` | 4.321 | |
-| No recurrence | **4.138** | **25,800** |
+| No recurrence | **4.138** | **26,000** |
 
 With the same parameters and the same tokens, the model without recurrence is 0.062 nats better than LoopMind at its best loop count, and trains 2.2 times faster. It led at every validation from step 200. This is one seed at 5 tokens per parameter; the second seed and the 500M pair test whether it holds. [next-steps.md](next-steps.md) lists the recipe ablations that would separate the idea from its implementation.
 
@@ -248,7 +248,7 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 | Looped, state normalized, best `r` (4) | **4.089** | 11,300 |
 | Looped, state normalized, `r = 1` | 4.217 | |
 | The same model trained to run once | 4.179 | **31,900** |
-| No recurrence, no norm (from above) | 4.138 | 25,800 |
+| No recurrence, no norm (from above) | 4.138 | 26,000 |
 
 ![Validation loss of three models minus the no-recurrence model's, while training](figures/fig-curves-50m.svg)
 
@@ -286,7 +286,7 @@ Held-out loss at 50M tokens on the full validation split.
 | State normalization | 4.217 | 4.129 | **4.089** | 4.108 | 4.148 | 4.162 | 57.0% |
 | Fixed loop count of 4 | 4.869 | 4.329 | **4.165** | 4.253 | 4.423 | 4.591 | 57.4% |
 | Full backpropagation, cap 8 | 4.328 | 4.220 | **4.195** | 4.224 | 4.291 | 4.375 | 57.1% |
-| Loop mean 2 | 4.221 | **4.188** | 4.216 | 4.290 | 4.392 | 4.498 | 56.7% (at r = 2) |
+| Loop mean 2 | 4.221 | **4.188** | 4.216 | 4.290 | 4.392 | 4.498 | 57.6% |
 
 ![Held-out loss by loop count for four training recipes at 50M tokens](figures/fig-recipe-50m.svg)
 

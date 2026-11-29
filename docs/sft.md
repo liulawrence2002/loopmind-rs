@@ -128,9 +128,9 @@ The keep rule for this run was macro accuracy at r = 8 greedy of at least `runs/
 
 Before the 500M models exist, the two whitepaper mixes ([whitepaper.md, Section 4.5](whitepaper.md#45-instruction-tuning)) were tried on the best 50M-token looped model, `runs/wp-abl-statenorm`. Each ran 600 steps of 16 rows on the CPU with the whitepaper schedule, then the 400 easy questions in chat format with greedy answers of at most 32 tokens at `r = 4` (`runs/preflight/run.sh`).
 
-| Mix | Likelihood (chance 25%) | Says the right answer first | Stops on its own | Repeats | Mean answer length |
+| Mix | Likelihood, `acc` (chance 25%) | Says the right answer first | Stops on its own | Repeats | Mean answer length |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| General chat mix, token-weighted | 27.0% | 2.5% | 0.3% | 74.8% | 31.9 tokens |
+| General chat mix, token-weighted | 27.0% | 2.5% | 0.25% (1 of 400) | 74.8% | 31.9 tokens |
 | Quick-question mix, row-weighted | 27.8% | 1.5% | 97.0% | 4.0% | 10.4 tokens |
 
 To "What is 5 - 2?" the two models said:
