@@ -26,6 +26,23 @@ The other open questions are still being measured: the 10-layer model with disti
 
 **Update, 2026-11-29.** The first suspect below turned out to be right. Normalizing the state after the input is re-added brings the looped model to 4.089, ahead of the no-loop model's 4.138 ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)). A fixed loop count helps a little at that count (4.165); full backpropagation does not (4.195). The pipeline has moved on to a second round of looped variants built on those results. The rest of this page is kept as written, as the record of what was planned before the results.
 
+**Second update, 2026-11-29, midday.** Round two is partly done. Each result is one run at 50M tokens ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)).
+
+| Question this page raised | Run | Result |
+| --- | --- | --- |
+| Is it the loop or the norm that helps? | the state-normalized model trained to run once | 4.179. The looped model (4.089) leads its exact twin by 0.090, so it is the loop. |
+| Do the two fixes combine? | fixed loops with state normalization | 4.205, worse than either alone. The later variants dropped the fixed count. |
+| Are the experts too narrow? | 8 active experts, not 2 | 4.090 against 4.089. No difference. |
+| Do routing flips hold training back? | soft routing, with no hard cut | 4.139, worse than hard routing. |
+| Does the plain published recipe do better? | no re-injection, halved residuals, fixed 4 loops | 4.221, the worst looped model so far. |
+
+Still to come in round two: the plain recipe at 2 loops, a loss on earlier passes, sampled routing, and the averaged balance loss. As it stands, the 500M runs will use state normalization alone.
+
+Three things from the fairness checks below remain open and are not settled by any of this:
+- **Equal time.** The looped model takes 2.3 to 2.8 times as long per token as a single-pass model, and no run here gives the single-pass model the extra tokens.
+- **The looped model's own seed spread.** Only the no-loop model has two seeds (0.003 apart).
+- **Whether the experts earn their parameters.** No model with an ordinary feed-forward core has been trained.
+
 ## What "not working" means
 
 There are three separate things that could fail. They need different responses, so it helps to name them.
