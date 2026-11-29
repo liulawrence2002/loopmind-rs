@@ -1,6 +1,6 @@
 # LoopMind: a looped mixture-of-experts core at 10M parameters
 
-*Draft.* The method and setup below describe the code as it is. Sections marked **[pending]** fill in from `runs/whitepaper/results.md`, which `scripts/whitepaper.sh` regenerates after every stage. The decision rules in [Section 4.6](#46-decision-rules) were written before the runs they decide; one was revised once, as that section records.
+*Draft.* The method and setup below describe the code as it is. Sections marked **[pending]** fill in from `runs/whitepaper/results.md`, which `scripts/whitepaper.sh` regenerates after every stage. The decision rules in [Section 4.6](#46-decision-rules) were written before the runs they decide. That section records each revision and what was known when it was made.
 
 ## Abstract
 
@@ -11,7 +11,16 @@ We ask three questions at this scale:
 2. At equal compute, how does a looped shared core compare with a standard transformer whose layers are all distinct?
 3. Does accuracy keep improving when the model loops more at inference than it usually did in training?
 
-The comparison runs train on 50M tokens; the main runs train on 500M. Models are compared on held-out loss and on eight standard zero-shot benchmarks scored by log-likelihood. After 50M tokens every benchmark except BLiMP is at chance, so the 50M comparisons rest on held-out loss. **[pending: results.]**
+The comparison runs train on 50M tokens; the main runs train on 500M. Models are compared on held-out loss and on eight standard zero-shot benchmarks scored by log-likelihood. After 50M tokens every benchmark except BLiMP is at chance, so the 50M comparisons rest on held-out loss.
+
+Results so far, at 50M tokens and one training run per model unless noted:
+- **As first designed, looping loses.** The looped model reaches a held-out loss of 4.200; the same parameters run once reach 4.138.
+- **One change turns that around.** Normalizing the state after the input is added back, at a cost of 256 parameters, gives 4.089. That is 0.049 better than no recurrence, where two seeds of the no-recurrence model differ by 0.003.
+- **Distinct layers still win at equal compute.** An unshared model with the same compute and three times the parameters reaches 3.991.
+- **Looping more than in training does not help.** Loss is lowest at the training mean and rises slowly past it; with the normalized state it is 0.073 above its best at eight times the training mean.
+- **Two further changes did not help the normalized model.** A fixed loop count made it worse (4.205), and eight active experts instead of two made no difference (4.090).
+
+**[pending: the remaining 50M variants, the 500M runs, and the tuned models.]**
 
 ## 1. Introduction
 
@@ -224,7 +233,18 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 
 ### 5.3 Shared and unshared depth at equal compute
 
-**[pending]** LoopMind at `r = 4` against the unshared 10-layer model, with three times the parameters.
+At 50M tokens, on the full validation split. Each model does 10 layer passes per token.
+
+| Model | Parameters | Held-out loss | BLiMP | Training tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| Unshared, 10 layers | 30.0M | **3.991** | 56.9% | 10,100 |
+| Looped, state normalized, `r = 4` | 9.91M | 4.089 | 57.0% | 11,300 |
+| LoopMind as designed, `r = 4` | 9.91M | 4.200 | 55.9% | 11,700 |
+
+- With the same compute per token, ten distinct layers beat the best looped model here by 0.098 nats. Sharing the core saves two thirds of the parameters and costs that much loss.
+- State normalization closed about half of the gap the original design left (0.209 down to 0.098).
+- This compares compute, not parameters. A 30M-parameter model is a different size class, and at 50M tokens it has seen under two tokens per parameter. The 500M runs do not include it, so this is the only reading of question 2 the paper has.
+- The speed figures are close because every row does 10 layer passes. The state-normalized run shared the machine with CPU analysis jobs, which cost some speed ([Section 6](#6-limitations)).
 
 ### 5.4 Recipe ablations
 
@@ -304,8 +324,8 @@ The losses differ by 0.003, so the threshold of [Section 4.6](#46-decision-rules
 
 ## 6. Limitations
 
-- **Departures from the source designs.** LoopMind re-injects the input by plain addition with no normalization of the state, where Huginn uses a learned layer and a norm. It keeps 2 of 32 experts active, where MoEUT keeps 12 to 24. It trains with a mean of 4 loops through the last 4, where Huginn used 32 and 8. A negative result here is a result about this configuration, not about recurrent depth in general. The sources' own settings, checked against the papers, are in [the research notes](../supplementary/research/looped-moe-training.md#1-fact-check).
-- **Few seeds.** Only the main 50M pair has a second seed, and that gives the run-to-run spread. Differences smaller than it, often a point or two on these benchmarks, are noise.
+- **Departures from the source designs.** LoopMind as first designed re-injects the input by plain addition with no normalization of the state, where Huginn uses a learned layer and a norm. The state-normalized variant adds the norm and not the learned layer. It keeps 2 of 32 experts active, where MoEUT keeps 12 to 24. It trains with a mean of 4 loops through the last 4, where Huginn used 32 and 8. A negative result here is a result about this configuration, not about recurrent depth in general. The sources' own settings, checked against the papers, are in [the research notes](../supplementary/research/looped-moe-training.md#1-fact-check).
+- **Few seeds.** So far only the no-recurrence model has a second seed, and that gives the run-to-run spread; the chosen looped model and its twin get theirs in [Section 5.7](#57-seed-spread). Every other 50M result is one run. Differences smaller than the spread, often a point or two on these benchmarks, are noise.
 - **Tokens are fixed, not compute.** Comparisons hold the token count fixed. LoopMind at `r = 4` spends about 2.5 times the training compute per token of the no-recurrence model, which is why the unshared model, matched on compute, is included.
 - **Near-chance tasks.** After 50M tokens, seven of the eight benchmarks are at or near chance, so the 50M comparisons rest on held-out loss and BLiMP. Lower loss does not by itself show better answers.
 - **Short SFT.** The instruction tuning is 8,000 steps over a sample of two English datasets. FABLE's held-out questions favor its own answer formats.
