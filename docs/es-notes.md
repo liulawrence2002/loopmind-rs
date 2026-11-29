@@ -19,7 +19,7 @@ The price is efficiency. Each copy yields one number, so ES needs a very large n
 
 ## What the EGGROLL work adds
 
-Source: the project page and the arXiv abstract (*Evolution Strategies at the Hyperscale*, Sarkar, Fellows, Duque and others, arXiv 2511.16652, November 2025). I have not read the full 76-page paper, so anything not on those two pages is marked as unknown below.
+Source: the project page and the arXiv abstract (*Evolution Strategies at the Hyperscale*, Sarkar, Fellows, Duque and others, arXiv 2511.16652, November 2025). A later research pass read the paper's appendices and code; its findings are in [The recipe, from the paper and code](#the-recipe-from-the-paper-and-code) below and in full in [supplementary/research/training-modes.md](../supplementary/research/training-modes.md).
 
 **The problem it solves.** Plain ES gives every copy its own full-size random change to every weight matrix. For a large model, storing and applying those is far slower than ordinary inference, so populations stayed small.
 
@@ -46,7 +46,32 @@ The first term is the same for every copy, so it is one ordinary batched matrix 
 - **Fine-tuning existing language models for reasoning** (RWKV-7, 1.5B and 7B parameters) on counting and math-word-problem tasks, reported as beating a gradient-based reinforcement-learning baseline. Exact scores are in figures only.
 - **Reinforcement-learning tasks from scratch**, reported as matching standard ES while being faster.
 
-**Not stated on the pages I read:** the noise size, learning rate, how scores are turned into update weights, whether mirrored pairs are used, the populations for the fine-tuning runs, and the exact reasoning scores. The page calls the work "an early research checkpoint".
+The page calls the work "an early research checkpoint".
+
+### The recipe, from the paper and code
+
+The project page leaves out the settings. These come from the paper's appendices and its public code, as read by a research pass on 2026-11-28 ([full notes with section references](../supplementary/research/training-modes.md#a-eggroll)):
+
+```text
+E_i = A_i · B_iᵀ / sqrt(r)             A, B: independent, zero mean, unit variance
+f_i = score of the model with weights  M + σ·E_i
+M  ←  M + (α / N) · Σ_i  E_i · f_i
+```
+
+| Setting | What the paper and code do |
+| --- | --- |
+| Rank | 1 in every language experiment |
+| Mirrored pairs | Yes: two members share a perturbation, one added and one subtracted |
+| Turning scores into weights | The sign of each pair's score difference (pretraining), or a z-score (fine-tuning) |
+| Noise size σ | 2⁻⁴ for integer pretraining; 7e-4 to 2e-3 for fine-tuning billion-parameter models |
+| Population | 2 up to 2²⁰ for pretraining; 256 to 8,192 for fine-tuning |
+
+Two findings from the paper that matter for planning:
+
+- **A population of 2 "significantly underperforms"** for pretraining.
+- **The million-member pretraining run cost about 180 times the GPU-hours of its backpropagation baseline.** Gradient-free pretraining works, at a very high price.
+
+A related paper fine-tuned language models with plain full-rank ES using a population of only 30 (Qiu et al., arXiv 2509.24372). So small populations can be enough for fine-tuning a pretrained model on a narrow goal, at least for models 50 to 800 times larger than this one.
 
 ## Why this matters for LoopMind specifically
 
@@ -62,7 +87,7 @@ Four things measured in this project line up with what ES offers.
 
 ## The costs, stated plainly
 
-- **Sample efficiency.** Their language model used a population of a million per step. A backward pass gives the direction for all 9.9M weights at once; an ES copy gives one number. On one laptop GPU, populations in the thousands are realistic, not millions.
+- **Sample efficiency.** Their language model used a population of a million per step, and about 180 times the GPU-hours of training the same model by backpropagation. A backward pass gives the direction for all 9.9M weights at once; an ES copy gives one number. On one laptop GPU, populations in the thousands are realistic, not millions.
 - **The reported loss is not strong.** 3.40 bits per byte at character level is a working model, not a competitive one. The page presents it as a demonstration that pure-ES, pure-integer pretraining works at all.
 - **No evidence yet at our scale for general language.** Their from-scratch model is character-level and recurrent. Whether ES can match backpropagation for a 10M-parameter transformer on real text is open, and likely not at equal compute.
 - **Early work.** Details are missing from the public pages, and the authors label it a checkpoint.
@@ -80,7 +105,7 @@ A reasonable reading: ES is not a replacement for how LoopMind is pretrained. It
 3. Sum the random changes, each weighted by the difference between its two scores.
 4. Step the weights along that sum by a fixed 0.1% of their overall size.
 
-**Choices that are mine, not the paper's**, since the pages do not give them: dividing by √rank so the noise has the same size at any rank; sizing the noise relative to each matrix; mirrored pairs; dividing score differences by their spread; the fixed step size.
+**How this compares with the paper's recipe.** Dividing by √rank, rank 1, mirrored pairs, and weighting by normalized score differences all match what the paper and its code do. Two choices are mine: sizing the noise relative to each matrix's typical weight instead of one fixed σ, and stepping by a fixed fraction of the weights' size instead of a learning rate.
 
 **What is not implemented:** the batched forward pass that is EGGROLL's actual contribution. This version builds each copy's weights in full and scores copies one at a time on the CPU, which is fine for a 10M model and a population of 64 and would be hopeless at scale.
 

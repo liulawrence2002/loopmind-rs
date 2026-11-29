@@ -270,14 +270,15 @@ Two models trained separately agreeing this closely makes those findings much mo
 
 ## What this suggests for alignment tuning
 
-These are working conclusions from one weak model. Each needs to be re-tested on the 500M-token models.
+These are working conclusions from two weak models. Each needs to be re-tested on the 500M-token models. A review of published methods for changing model behavior, and which can be built with the tools here, is in [the alignment research notes](../supplementary/research/alignment-algorithms.md).
 
 1. **Know where the routers are.** In a mixture-of-experts model, edits downstream of the last routing decision behave as predicted. Edits upstream do not. If a behavior can be changed downstream, change it there.
 2. **Check predictions, don't trust them.** For every edit, compare the measured change with the gradient's forecast. A large gap means the edit did something the method did not intend. The tools here report that gap on every round.
 3. **Measure three things beyond the target:** unseen examples of the same behavior (did it generalize, or memorize?), unrelated behaviors, and general loss.
 4. **Never judge an edit by re-sampling with the same seed.** Compare distributions, or use shared-noise sampling.
 5. **Behaviors are not stored in a few weights.** Importance is spread over a third of the model. Editing "the weights responsible" means editing a great many.
-6. **Precision is a free variable; structure is not.** These models tolerate heavy rounding of their weights. That leaves room for storing or shipping them compactly, and it means low-order bits cannot be relied on to carry anything.
+6. **Report the answer's own probability, not only the margin.** A margin can widen while the correct answer becomes *less* likely, if the wrong answer falls faster. The published work on preference tuning names this failure, and the edit runs here have not yet checked for it.
+7. **Precision is a free variable; structure is not.** These models tolerate heavy rounding of their weights. That leaves room for storing or shipping them compactly, and it means low-order bits cannot be relied on to carry anything.
 
 ## Limits
 

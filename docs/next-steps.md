@@ -56,7 +56,7 @@ flowchart TB
 
 ## Is it the idea or the recipe?
 
-If A fails, the first job is to find out whether looping itself is the problem, or the particular way this project trains it. Published work points to the recipe: MoEUT reports shared-layer models matching or slightly beating standard ones at equal parameters, and a looped model does more computation per token, so it should not lose to its own single-pass version. That it does lose here suggests something in the setup is costing more than the loop gives back.
+If A fails, the first job is to find out whether looping itself is the problem, or the particular way this project trains it. Published work points to the recipe: MoEUT reports shared-layer models slightly beating standard ones at equal parameters (perplexity 18.30 against 18.97 at 44M parameters), and a looped model does more computation per token, so it should not lose to its own single-pass version. That it does lose here suggests something in the setup is costing more than the loop gives back. MoEUT's setup also differs from this one in ways that may matter: it keeps 12 to 24 experts active per token where LoopMind keeps 2, and it has no input re-injection, no random loop count, and no truncated backpropagation. A literature review of what makes looped models win or lose is in [the research notes](../supplementary/research/looped-moe-training.md).
 
 There are four suspects. Each can be tested with one 50M-token run of about 80 minutes, compared against the two numbers in the table above.
 
@@ -66,7 +66,7 @@ Each pass computes `s = Core(s) + e`. The core's layers already carry `s` forwar
 
 That would explain both observed problems: the loop helps less than it should, and extra loops stop helping.
 
-The model this design follows, Huginn, avoids this. It combines state and input through a small learned layer and normalizes the result, so the state stays the same size on every pass. LoopMind replaced that with a plain addition to save parameters ([architecture.md, Decision 3](architecture.md#decision-3-add-the-input-back-in-on-every-pass)). This is a hypothesis, not a measurement.
+The model this design follows, Huginn, avoids this. It combines state and input through a small learned layer and rescales the core's output with a normalization step on every pass, so the state cannot grow. LoopMind replaced the learned layer with a plain addition to save parameters, and has no normalization there ([architecture.md, Decision 3](architecture.md#decision-3-add-the-input-back-in-on-every-pass)). One caution from the Huginn paper itself: it says addition "works equally well for smaller models" and that at small scale all its normalization choices worked. So this suspect is plausible, not likely. It is a hypothesis, not a measurement.
 
 **Test.** Normalize the state after re-injecting the input: `s = Norm(Core(s) + e)`. It costs 256 parameters and a few lines of code.
 
@@ -100,6 +100,18 @@ With 5 tokens per parameter, the model may not have enough signal to learn a goo
 About five and a half hours for all four. They are built into the pipeline: the model options are `state_norm` and `fixed_loops`, the configs are `configs/whitepaper/*abl*`, and `scripts/whitepaper.sh` runs them before the 500M runs when `runs/whitepaper/ablations-first` exists, and after everything else when it does not. Each is judged the same way as everything else: held-out loss on the full validation split, against 4.138 for no loop and 4.200 for the current LoopMind.
 
 **The recommendation is to run these before the 500M LoopMind run, not after.** That run takes about 12 hours. If one of these changes fixes the gap, the 500M run should use it: the pipeline adopts the best variant when it beats the current LoopMind by at least 0.02 nats. It does not try combinations of fixes; that would be a follow-up. If none does, the 500M pair is still worth running, because "it does not help at ten times the data either" is a much stronger statement than a result at 50M alone.
+
+### What the literature review adds
+
+After these four were chosen, a review of published work on looped and mixture-of-experts training ([research notes](../supplementary/research/looped-moe-training.md#2d-what-to-try-in-order)) suggested further candidates. In its order of priority:
+
+1. **The plain recipe that works elsewhere.** A fixed 2 loops, backpropagation through both, no re-injection of the input, and residual branches scaled by a half. Several papers report a looped model beating its unlooped twin this way. If LoopMind still loses with it, the cause is the small data budget and not the recipe.
+2. **A wider active path in the core.** The two experts a token uses are 256 wide together; the ordinary layers are 768 wide; MoEUT keeps 12 to 24 experts active. Try top-4 or top-6 of 32, and a core with ordinary feed-forward blocks as a control. This separates "the loop hurts" from "the experts are too narrow".
+3. **A contractive re-injection.** Scale the state down a little on each pass before adding the input, with a learned factor below 1, so the state cannot grow. This is an alternative to the normalization in Suspect 1.
+4. **Routing.** Route once and reuse the choice on later passes as a diagnostic: if that *helps*, routing flips are the problem. Then router noise in training, or a balance method that does not pull scores toward ties.
+5. **Backpropagation depth that grows with the loop count.** The mean-8 model here was trained through only its last 4 passes. Its poor result may be that truncation and not the depth.
+
+None of these is in the pipeline yet. They are the next round if the first four do not close the gap.
 
 ### Fairness checks, whatever the outcome
 
