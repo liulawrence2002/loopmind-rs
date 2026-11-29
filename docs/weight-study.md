@@ -343,6 +343,8 @@ The same attribution and perturbation runs on `runs/wp-loop4`, LoopMind at 4 loo
 
 This may bear on the main comparison in the [whitepaper](whitepaper.md), where the looped model trains to a worse loss than the same model run once. Training is also a sequence of small gradient-guided edits. If each one reroutes tokens in ways the gradient cannot see, and a loop multiplies the routing decisions, the looped model is training on a rougher surface. That is a hypothesis this study suggests, not something it has shown.
 
+**A first test went against it.** Round two of the whitepaper trained the state-normalized looped model with soft routing, where every expert is weighted by its router probability and nothing flips. It reached a held-out loss of 4.139 against 4.089 with hard top-2 routing ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)). A smooth surface did not train better. Sampled routing, which keeps the hard cut and adds noise in training, is the other test and has not finished.
+
 **Everything else replicates.** The precision, small-weight, bit-flip, and sampling results on the looped model match the no-loop model closely:
 
 | Change | Rise in held-out loss: no loop | 4 loops | Same token, standard sampler: no loop | 4 loops | Same token, noise sampler: no loop | 4 loops |
