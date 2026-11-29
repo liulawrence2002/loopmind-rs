@@ -259,6 +259,27 @@ make_pretrain() {
     -e "s|^val_loops = .*|val_loops = [1, 2, 4, 8, 16, 32]|" "$2"
 }
 
+# probe_speed MODEL: median training tokens/s of MODEL on the 50M recipe, over steps 11 to
+# 40 of a throwaway run. Two models probed back to back share the machine's conditions
+# (other jobs, temperature), which the speeds logged by their full runs did not.
+probe_speed() {
+  local config=$WP/configs/probe-speed.toml
+  wait_for_cuda
+  rm -rf runs/probe-speed
+  with_lr configs/whitepaper/pretrain-50m-loop4.toml "$config"
+  sed -i -e "s|^model = .*|model = \"$1\"|" -e 's|^run_dir = .*|run_dir = "runs/probe-speed"|' \
+    -e 's|^val_every = .*|val_every = 0|' "$config"
+  if ! "$BIN" pretrain --config "$config" --max-steps 40 > "$WP/probe-speed.log" 2>&1; then
+    echo 0
+    return 0
+  fi
+  "$PY" -c '
+import json, statistics, sys
+rows = [json.loads(line) for line in open(sys.argv[1])]
+print(round(statistics.median(r["tokens_per_sec"] for r in rows if r["step"] > 10)))' runs/probe-speed/metrics.jsonl
+  rm -rf runs/probe-speed
+}
+
 # probe_batch CONFIG: prints the micro-batch (1, 2, or 4) that trains CONFIG fastest,
 # measured over a few steps each. A size that fails (out of memory) ends the probe.
 # Callers read the last line of its output; progress goes to the log file only.
@@ -520,6 +541,42 @@ fi
 # shellcheck disable=SC1091
 source "$WP/choices.env"
 report
+
+# 3e. Equal training time. The single-pass baseline trains several times faster per token,
+# so it is also trained for as long as the looped model took on its 50M tokens: more steps,
+# drawn at random from the 500M build of the same sources and mix, with the learning-rate
+# schedule spanning them. Validation documents are chosen per document by a seeded hash,
+# so the 500M training split holds none of the 50M validation split it is scored on.
+if ! grep -q '^EQUAL_TIME_STEPS=' "$WP/choices.env"; then
+  loop_speed=$(probe_speed "$LONG_MODEL")
+  base_speed=$(probe_speed "$LONG_BASELINE")
+  if [ "${loop_speed:-0}" -gt 0 ] && [ "${base_speed:-0}" -gt 0 ]; then
+    steps=$("$PY" -c "print(round(1526 * $base_speed / $loop_speed))")
+    printf 'EQUAL_TIME_SPEEDS=%s/%s\nEQUAL_TIME_STEPS=%s\n' "$loop_speed" "$base_speed" "$steps" >> "$WP/choices.env"
+    log "equal time: looped $loop_speed tokens/s, baseline $base_speed tokens/s; baseline gets $steps steps"
+  else
+    log "equal time: speed probe failed ($loop_speed, $base_speed), see $WP/probe-speed.log; skipped"
+    printf 'EQUAL_TIME_STEPS=0\n' >> "$WP/choices.env"
+  fi
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+if [ "${EQUAL_TIME_STEPS:-0}" -gt 0 ]; then
+  config=$WP/configs/pretrain-time-baseline.toml
+  if [ ! -e runs/wp-time-baseline/latest.json ]; then
+    make_pretrain configs/whitepaper/pretrain-50m-noloop.toml "$config" "$LONG_BASELINE" runs/wp-time-baseline
+    sed -i -e "s|^data_dir = .*|data_dir = \"$MIX500\"|" -e 's|^val_loops = .*|val_loops = [1]|' \
+      -e "s|^max_steps = .*|max_steps = 0\ntotal_steps = $EQUAL_TIME_STEPS|" "$config"
+  fi
+  if (train wp-time-baseline pretrain "$config" runs/wp-time-baseline) \
+    && (valloss wp-time-baseline runs/wp-time-baseline 1 "$MIX50") \
+    && (bench wp-time-baseline runs/wp-time-baseline 1 --tasks blimp) \
+    && (bench quick-wp-time-baseline runs/wp-time-baseline 1 --bench-dir "$QUICK"); then
+    report
+  else
+    log "wp-time-baseline: skipped after failures"
+  fi
+fi
 
 # 4. The 500M runs: the single-pass baseline first, as a rehearsal of the recipe over a
 # full schedule and a reference curve, then the looped model.
