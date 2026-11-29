@@ -8,7 +8,7 @@ Each decision below has the same four parts:
 - **What it costs**, or what the alternative would have been.
 - **How sure we are**: whether this project measured it, or took it on trust from published work.
 
-That last part matters. Many choices here follow other people's papers and were never tested in this project. The document says which.
+That last part matters. Many choices here follow other people's papers and were never tested in this project. The document says which. What it says about those papers was checked against the papers themselves on 2026-11-28; the check, with quotes, is in [the research notes](../supplementary/research/looped-moe-training.md#1-fact-check).
 
 ## The idea in one paragraph
 
@@ -68,7 +68,7 @@ The sections below go through each box.
 
 **What it is.** The two core layers are run `r` times in a row with the same parameters. With `r = 4`, a token passes through 10 layer applications (1 prelude + 2 × 4 core + 1 coda), but the model only stores 4 layers' worth of parameters.
 
-**Why.** At 10 million parameters, parameters are the scarce resource. A standard model with 10 distinct layers at this width would need about 30 million. Looping buys depth, meaning more steps of processing, without buying parameters. There is a second reason: because the loop count is not baked into the weights, you can **choose it when you use the model**. More loops means more computation per token, which in principle lets the same model think longer on demand. This design follows a 2025 paper on a model called Huginn (Geiping et al.), which showed that a large looped model could improve its answers by looping more at test time.
+**Why.** At 10 million parameters, parameters are the scarce resource. A standard model with 10 distinct layers at this width would need about 30 million. Looping buys depth, meaning more steps of processing, without buying parameters. There is a second reason: because the loop count is not baked into the weights, you can **choose it when you use the model**. More loops means more computation per token, which in principle lets the same model think longer on demand. This design follows a 2025 paper on a model called Huginn (Geiping et al.). Their 3.5-billion-parameter looped model answered better the more it looped, up to the average loop count it was trained with (32), with smaller gains reported beyond that.
 
 **What it costs.**
 - **Time.** Looping does not make the model faster. A pass through the core costs the same whether or not its weights are shared. LoopMind at `r = 4` does 2.5 times the layer work of the same model run once.
@@ -97,7 +97,7 @@ First measurement, after 50M tokens of training: the looped model's error on uns
 
 **Why.** A loop that only ever sees its own previous output can drift: small errors compound, and after many passes the state may have little to do with the original input. Adding `e` back each time keeps the input in view, the way a person re-reads the question while working on it. It is also what makes it reasonable to run *more* passes than the model trained with: each pass is anchored to the same input, so extra passes tend to refine the state rather than wander.
 
-**The alternative.** Huginn itself does this differently: it starts the loop from random noise and uses a small learned layer to combine the state with the input on each pass. LoopMind uses a plain addition, which has **no parameters at all**, and starts from `e`. At this size, every parameter spent on plumbing is one not spent on knowledge, and addition is the cheapest possible way to re-inject the input.
+**The alternative.** Huginn itself does this differently: it starts the loop from random noise, uses a small learned layer to combine the state with the input on each pass, and rescales the core's output with a normalization step. LoopMind uses a plain addition, which has **no parameters at all**, starts from `e`, and has no normalization at that point. The Huginn paper notes that addition "works equally well for smaller models", which supports the first simplification. Dropping the normalization is this project's own choice. At this size, every parameter spent on plumbing is one not spent on knowledge, and addition is the cheapest possible way to re-inject the input.
 
 **How sure we are.** The choice of plain addition over Huginn's learned combiner was a design simplification and has not been compared against it here. What has been measured is stability. A model trained with an average of 4 loops, when run with 32, gets only slightly worse (error 4.375 against 4.200 at its best), and does not break down.
 
@@ -186,14 +186,14 @@ flowchart TB
 
 **Why.** This is the second way LoopMind separates what the model *stores* from what it *computes*. The experts hold 6.3 million parameters, nearly two-thirds of the model. But any one token uses only 2 of 32 in each core layer, about 393,000 parameters. So the model can keep specialized knowledge for different kinds of text (the hope is that some experts handle numbers, some handle names, and so on) without paying for all of it on every token. There is a specific reason to pair this with looping: a looped core has few distinct layers, so by itself it would have little room to store knowledge. Wide, sparse experts give that room back. This pairing follows a 2024 paper, MoEUT (Csordás et al.), which found that shared-layer models need exactly this to compete with ordinary ones.
 
-**Why 32 experts of width 128, choosing 2.** The 2 chosen experts together are 256 wide, the same as the model's own width, so each token gets a moderate amount of feed-forward work. Many small experts, rather than a few large ones, allow finer specialization and more possible pairings: 32 experts give 496 different pairs.
+**Why 32 experts of width 128, choosing 2.** The 2 chosen experts together are 256 wide, the same as the model's own width, so each token gets a moderate amount of feed-forward work. This is much sparser than MoEUT itself, which keeps 12 to 24 experts of the same width active per token, scores them independently instead of making them compete, and reports that more active experts always helped. The ordinary layers here are also three times as wide (768) as the core's active path. Many small experts, rather than a few large ones, allow finer specialization and more possible pairings: 32 experts give 496 different pairs.
 
 **What it costs.**
 - **Stored but idle parameters.** For any one token, 5.9 million of the model's 9.9 million parameters sit unused.
 - **Training cost.** In this implementation every expert is still *evaluated* for every token during training, and the unused results are multiplied by zero. That is simpler and faster on a GPU for experts this small, but it means the sparsity saves no compute here. It is a statement about which parameters *matter* to a token, not about time saved.
 - **A new failure mode.** The router can collapse onto a few favorite experts; see Decision 10.
 
-**How sure we are.** The design is taken from MoEUT. This project has not compared it against a core with ordinary feed-forward blocks of the same size, so whether the experts actually specialize, or earn their parameters, is **not yet shown here**.
+**How sure we are.** The idea is taken from MoEUT, but the settings are not: top-2 of 32 is this project's choice, and a narrow active path is one of the leading suspects for why the looped model underperforms ([next-steps.md](next-steps.md)). This project has not compared it against a core with ordinary feed-forward blocks of the same size, so whether the experts actually specialize, or earn their parameters, is **not yet shown here**.
 
 ### Decision 9. Choose the experts again on every pass
 

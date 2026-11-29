@@ -209,6 +209,7 @@ Held-out loss at 50M tokens, on the full validation split:
 
 ## 6. Limitations
 
+- **Departures from the source designs.** LoopMind re-injects the input by plain addition with no normalization of the state, where Huginn uses a learned layer and a norm. It keeps 2 of 32 experts active, where MoEUT keeps 12 to 24. It trains with a mean of 4 loops through the last 4, where Huginn used 32 and 8. A negative result here is a result about this configuration, not about recurrent depth in general. The sources' own settings, checked against the papers, are in [the research notes](../supplementary/research/looped-moe-training.md#1-fact-check).
 - **Few seeds.** Only the main 50M pair has a second seed, and that gives the run-to-run spread. Differences smaller than it, often a point or two on these benchmarks, are noise.
 - **Tokens are fixed, not compute.** Comparisons hold the token count fixed. LoopMind at `r = 4` spends about 2.5 times the training compute per token of the no-recurrence model, which is why the unshared model, matched on compute, is included.
 - **Near-chance tasks.** After 50M tokens, seven of the eight benchmarks are at or near chance, so the 50M comparisons rest on held-out loss and BLiMP. Lower loss does not by itself show better answers.
