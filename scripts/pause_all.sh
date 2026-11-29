@@ -7,7 +7,8 @@
 # Nothing finished is lost. The pipeline keeps a marker per finished stage, and a training
 # run restarts from its last checkpoint (one every 250 steps for the 50M runs). A study job
 # that was running has no checkpoint: it goes back in the queue and starts over, and the
-# rounds it had finished stay readable in <its log>.partial.
+# rounds it had finished stay readable in <its log>.partial. The file runs/PAUSED marks the
+# pause as deliberate until scripts/resume_all.sh removes it; scripts/status.py shows it.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
@@ -56,7 +57,10 @@ for job in runs/jobs/running/*.sh; do
   echo "requeued $(basename "$job")"
 done
 
-# 3. Where things stand.
+# 3. Leave a marker, so that nothing and nobody restarts the work before resume_all.sh.
+date '+paused on purpose at %F %T by scripts/pause_all.sh' > runs/PAUSED
+
+# 4. Where things stand.
 echo
 echo "pipeline: $(cat runs/whitepaper/STATUS 2> /dev/null)"
 echo "stages finished: $(find runs/whitepaper -maxdepth 1 -name '*.done' | wc -l) markers"
