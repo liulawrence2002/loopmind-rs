@@ -1,0 +1,227 @@
+# Weight study: which weights carry an answer, and what changing them does
+
+*First iteration, 2026-11-28. Results so far are for one model; more runs are queued and this page will be updated.*
+
+This is groundwork for alignment tuning of small models: changing what a model does by changing its weights directly, on purpose, and knowing what else moved. Before that can be done responsibly, four things have to be measurable:
+
+1. **Which weights carry a behavior.**
+2. **How predictable an edit is.** If you nudge a weight, does the model change the way the math says it will?
+3. **What an edit breaks.** Other answers, general language ability.
+4. **How a weight change shows up in sampled text.** A language model writes by drawing each next token at random from a probability distribution, so "what the model says" depends on the weights and on the random draws together.
+
+The study builds tools for all four and runs them on LoopMind checkpoints. It runs on the CPU, alongside GPU training.
+
+## The headline results
+
+For the first model studied (the 10M-parameter no-loop comparison model after 50M tokens):
+
+- **Expert routing makes the model discontinuous in its weights.** The router's choice of 2 experts out of 32 is a hard decision. When a weight change leaves every routing decision alone, a gradient predicts the effect on each answer almost perfectly. When a routing decision flips, the prediction is off by 100 to 300 times as much. A 1% change to the first layer flips at least one routing decision in every item tested.
+- **So where you edit matters.** Weights after the last router can be edited predictably. Weights before it cannot.
+- **The same random seed does not give the same text after a tiny weight change.** Rounding the weights to 8 bits moves the model's next-token probabilities by 1.7%, but the standard sampler then picks a different token 25% of the time. A different sampling method agrees 98% of the time.
+- **Precision is cheap; signs and exponents are not.** Half of each weight's mantissa bits can be dropped with no measurable effect. Keeping only the signs destroys the model. One flipped exponent bit in about ten weights does serious damage.
+- **Small weights matter little, but not nothing.** The smallest 10% of weights can be zeroed almost for free. Zeroing a random 10% is ruinous.
+
+Each is set out below with its numbers.
+
+## Setup
+
+**The model.** `runs/wp-noloop`: LoopMind's layers run once, 9.9M parameters, trained on 50M tokens ([whitepaper.md](whitepaper.md)). It is the best 10M model so far. The looped model is being run through the same study.
+
+**The answers.** 670 items from BLiMP, a benchmark of sentence pairs that differ in one grammatical point, ten from each of its 67 categories:
+
+> *Raymond is selling this sketch.* (correct) — *Raymond is selling this sketches.* (incorrect)
+
+For each item, the **margin** is the model's log-probability of the correct sentence minus that of the incorrect one. The model is "right" when the margin is positive. This model is right on 53.7% of the 670: barely above chance overall, but far from random category by category (100% on four categories, 0% on four others).
+
+**A caution.** This model is weak. It is a good subject for building and checking the tools, because it is small enough to measure everything. Conclusions about *which* weights matter should be re-checked on the stronger 500M-token models when they finish.
+
+## 1. Which weights carry the answers
+
+**Method.** For each item, take the gradient of its margin with respect to every one of the 9.9M weights. The product `gradient × weight` estimates how much the margin depends on that weight. Summing its absolute value over a part of the model, and averaging over items, gives that part's **importance**.
+
+| Part of the model | Weights | Share of weights | Share of importance |
+| --- | ---: | ---: | ---: |
+| Prelude: feed-forward | 589,824 | 5.9% | 19.7% |
+| Prelude: attention | 196,608 | 2.0% | 17.2% |
+| Core layer 1: experts | 3,145,728 | 31.7% | 13.6% |
+| Core layer 2: experts | 3,145,728 | 31.7% | 11.8% |
+| Core layer 1: attention | 196,608 | 2.0% | 9.5% |
+| Coda: feed-forward | 589,824 | 5.9% | 9.0% |
+| Core layer 2: attention | 196,608 | 2.0% | 7.7% |
+| Coda: attention | 196,608 | 2.0% | 4.8% |
+| Normalization gains | 2,304 | 0.02% | 3.2% |
+| Embedding table | 1,638,400 | 16.5% | 2.9% |
+| Routers | 16,384 | 0.2% | 0.6% |
+
+- **The first layer dominates.** The prelude is 8% of the weights and 37% of the importance.
+- **The experts are the opposite.** They are 63% of the weights and 25% of the importance. No single expert matters much: the most important of the 64 holds 1.1%, and five hold under 0.1%.
+- **Normalization gains are the most sensitive weights by far**: 0.02% of the weights, 3.2% of the importance.
+- **Importance is spread out, not sparse.** Half of it sits in 5.9% of the weights, but reaching 90% takes 35% of them, and 99% takes 68%. There is no small set of weights that "is" the behavior.
+
+**Small weights.** Ranking the weight matrices' entries by absolute size:
+
+| Weights, by size | Share of importance |
+| --- | ---: |
+| Smallest 10% | 1.2% |
+| Next 15% | 6.2% |
+| 25th–50th percentile | 22.2% |
+| 50th–75th | 36.3% |
+| 75th–90th | 22.8% |
+| 90th–99th | 10.5% |
+| Largest 1% | 0.9% |
+
+The smallest tenth carries about a tenth of its fair share. The largest 1% carries less than its share too: the weights that matter most are the middle-to-large ones.
+
+## 2. How predictable an edit is
+
+A gradient is a statement about small, smooth changes. To check it, each part's weights were shrunk by 1%, and each item's measured change in margin was compared with the gradient's prediction.
+
+The check split cleanly in two, and the dividing line is routing.
+
+| Part shrunk by 1% | Items with a routing change | Prediction error, routing unchanged | Prediction error, routing changed |
+| --- | ---: | ---: | ---: |
+| Prelude: feed-forward | 100% | – | 0.343 |
+| Core layer 1: attention | 100% | – | 0.387 |
+| Prelude: attention | 80% | 0.0021 | 0.235 |
+| Core layer 2: attention | 46% | 0.0010 | 0.140 |
+| Core layer 1: experts | 41% | 0.0010 | 0.185 |
+| Core layer 1: router | 5% | 0.0000 | 0.130 |
+| Core layer 2: experts | 0% | 0.0008 | – |
+| Core layer 2: router | 0% | 0.0000 | – |
+| Coda: feed-forward | 0% | 0.0004 | – |
+| Coda: attention | 0% | 0.0005 | – |
+
+*Prediction error is the mean absolute gap between the predicted and measured change in an item's margin. A "routing change" means at least one token in the item was sent to a different expert.*
+
+- **Routing unchanged:** the prediction is essentially exact. Across every part, the per-item correlation between predicted and measured change is 1.00, and the error is about 0.001.
+- **Routing changed:** the error is 0.13 to 0.39, a hundred to three hundred times larger. For comparison, the whole predicted effect of any of these 1% shrinks is under 0.006.
+- **Position decides.** Parts after the last router never change the routing, so edits there are predictable. Parts before it nearly always do.
+
+**Why.** Each core layer's router scores 32 experts and keeps the top 2. That choice is a step function: nothing changes until one expert's score overtakes another's, and then a different sub-network runs. Gradients are blind to steps. This model's routing decisions are also close calls: a later test found that rounding the weights by a relative 0.17% is enough to flip a decision in every item. A likely reason is that training rewards spreading tokens evenly across experts, which pulls the router's scores toward a tie.
+
+**What it means.** Any method that edits weights using gradients, which includes ordinary fine-tuning, is working with a wrong map whenever the edit sits upstream of a router. The error is not small. This is specific to mixture-of-experts models with hard routing, which LoopMind is, and it compounds in a looped model, where every pass routes again.
+
+## 3. What changing the weight values does
+
+Each row is a change applied to all the weight matrices, measured against the unedited model.
+
+| Change | Held-out loss (4.184 unedited) | Answers that flipped | Shift in next-token probabilities |
+| --- | ---: | ---: | ---: |
+| **Precision** | | | |
+| Keep 12 of 23 mantissa bits | 4.184 | 0% | 0.0% |
+| Keep 8 mantissa bits | 4.184 | 3.1% | 0.3% |
+| Keep 4 mantissa bits | 4.195 | 4.8% | 3.8% |
+| Keep 2 mantissa bits | 4.285 | 9.7% | 12.8% |
+| Keep 0 mantissa bits (powers of two) | 5.432 | 22.2% | 52.5% |
+| **Fewer bits per weight** | | | |
+| 8-bit weights | 4.184 | 2.5% | 1.7% |
+| 6-bit weights | 4.191 | 9.0% | 5.9% |
+| 4-bit weights | 4.386 | 15.5% | 24.2% |
+| 3-bit weights | 5.679 | 29.1% | 60.9% |
+| Signs only (1 bit) | 7.556 | 33.9% | 85.3% |
+| **Small weights** | | | |
+| Zero the smallest 10% | 4.192 | 7.0% | 5.2% |
+| Zero the smallest 30% | 4.388 | 15.1% | 24.6% |
+| Zero the smallest 50% | 6.084 | 30.3% | 71.8% |
+| Zero a random 10% | 5.186 | 24.0% | 51.3% |
+| **Bit errors** | | | |
+| Flip the sign of 0.1% of weights | 4.205 | 8.4% | 9.7% |
+| Flip the sign of 1% of weights | 4.467 | 17.2% | 29.7% |
+| Flip the top exponent bit of 0.0001% of weights (about 10 weights) | 5.617 | 25.8% | 41.5% |
+
+*Held-out loss is the model's error on unseen text; lower is better. "Answers that flipped" counts items that went from right to wrong or wrong to right. The last column is the total-variation distance between the two models' next-token distributions, averaged over sampled text.*
+
+- **A weight's low-order bits are noise.** With 12 of 23 mantissa bits, nothing measurable changes. With 8, the loss is unchanged to three decimals. A 10M-parameter model does not need 32-bit weights to *run*. (It did need them to *train*: see [architecture.md, Decision 16](architecture.md#decision-16-full-precision-numbers-f32).)
+- **8-bit weights are free, 4-bit weights are not.** Loss is unchanged at 8 bits, up 0.007 at 6, up 0.2 at 4.
+- **The sign alone is not enough.** One-bit weights lose almost everything. Magnitude carries real information here.
+- **Small weights are nearly, but not fully, dispensable.** Zeroing the smallest 10% costs 0.008 in loss; a random 10% costs 1.0. But the smallest 30% cost 0.2 and the smallest 50% break the model, so "small" does not mean "unused".
+- **The exponent is the dangerous part of a weight.** Flipping the top exponent bit turns a weight of 0.03 into about 10³⁷. About ten such weights out of 9.9 million raise the loss by 1.4. Sign flips are far more forgiving: a thousand times as many cost about a seventieth as much.
+- **Answers flip even when nothing else moves.** At 8 mantissa bits the loss is unchanged, yet 3% of answers changed sides. Those are items whose margin was close to zero. Accuracy on borderline items is a noisy instrument.
+
+## 4. Weight changes and sampled text
+
+A model does not output text. It outputs a probability for every possible next token, and a **sampler** turns a random number into a choice. To ask "did the edit change what the model says?", the same random numbers were given to the unedited and the edited model.
+
+Two samplers were compared:
+
+- **The standard one (CDF).** Line the tokens up in a fixed order, each taking a slice of the interval from 0 to 1 as wide as its probability. Draw one random number and pick the token whose slice it lands in.
+- **Noise sampling (Gumbel-max).** Give every token its own fixed random bonus, add it to the token's score, and pick the highest. It draws from exactly the same distribution.
+
+| Change | Shift in probabilities | Same token: standard sampler | Same token: noise sampler | Tokens before the texts diverge (of 24): standard | noise |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Keep 12 mantissa bits | 0.0% | 97.2% | 100.0% | 18.8 | 24.0 |
+| Keep 8 mantissa bits | 0.3% | 85.9% | 99.9% | 6.3 | 23.1 |
+| 8-bit weights | 1.7% | 74.7% | 98.1% | 2.5 | 20.5 |
+| Keep 4 mantissa bits | 3.8% | 63.2% | 94.9% | 1.9 | 13.7 |
+| Zero the smallest 10% | 5.2% | 60.0% | 92.0% | 1.8 | 10.7 |
+| 6-bit weights | 5.9% | 59.7% | 91.3% | 1.2 | 8.9 |
+| Flip the sign of 0.1% | 9.7% | 52.4% | 86.5% | 1.0 | 7.8 |
+| 4-bit weights | 24.2% | 40.0% | 67.5% | 0.6 | 2.6 |
+
+- **The standard sampler amplifies tiny changes.** A 0.3% shift in the probabilities changes its choice 14% of the time. The reason is the lining-up: when any token's slice grows or shrinks, every slice after it moves, so a random number that used to land in one token's slice now lands in a neighbor's. With 6,400 tokens there are a lot of boundaries to move.
+- **Noise sampling tracks the real change.** No sampler can agree more often than 100% minus the shift in probabilities. Noise sampling stays within a few points of that limit.
+- **Text diverges fast, then completely.** Once one token differs, everything after is conditioned on different text. With the standard sampler, 8-bit weights give the same continuation for 2.5 tokens on average; with noise sampling, 20.5.
+
+**What it means.** Comparing two versions of a model by fixing the seed and reading the outputs tells you almost nothing with the standard sampler: the texts will differ even when the models are practically identical. To see what an edit really changed, either compare the probabilities directly, or sample both models with shared per-token noise. This applies to any model, not just this one.
+
+## 5. Editing the weights to fix wrong answers
+
+*In progress. The first run is still going; these are its first rounds.*
+
+**Goal.** Make the model prefer the grammatical sentence in the 16 BLiMP categories about agreement ("this sketch", not "this sketches"), and measure the cost.
+
+**Method.** 160 agreement items drive the edits, and 160 unseen items from the same categories are held out. The other 51 categories (1,020 items) show side effects. Each round computes the gradient that would most help the items the model gets wrong and steps the weights by a fixed 0.3% of their size. Four choices of *which* weights may change are compared at the same step size: all of them, the 1% with the largest gradient, a random 1%, and only weights after the last router.
+
+**First rounds, editing all weights:**
+
+| Round | Edited items right | Unseen items, same categories | Other categories | Held-out loss |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 46.3% | 63.1% | 53.5% | 4.184 |
+| 1 | 86.3% | 63.1% | 52.4% | 4.267 |
+| 2 | 68.1% | 61.3% | 52.4% | 4.386 |
+| 3 | 97.5% | 71.3% | 53.4% | 4.290 |
+| 4 | 95.6% | 71.3% | 52.5% | 4.320 |
+
+- **The edit memorizes before it generalizes.** One step takes the edited items from 46% to 86% and leaves unseen items of the same kind exactly where they were. Only by round 3 do the unseen items move, by 8 points.
+- **It is unstable.** Round 2 undid half of round 1. In every round the measured gain was well under half of what the gradient predicted, and twice it had the wrong sign. That is the routing problem of Section 2 again: every item was rerouted in every round.
+- **It costs general ability.** Held-out loss rose by 0.08 to 0.2, as much as dropping to 4-bit weights.
+
+The comparison this section exists for, edits confined to weights after the last router, is still running. A second run with a third of the step size, and a split of items that does not follow file order, is queued behind it.
+
+## What this suggests for alignment tuning
+
+These are working conclusions from one weak model. Each needs to be re-tested on the 500M-token models.
+
+1. **Know where the routers are.** In a mixture-of-experts model, edits downstream of the last routing decision behave as predicted. Edits upstream do not. If a behavior can be changed downstream, change it there.
+2. **Check predictions, don't trust them.** For every edit, compare the measured change with the gradient's forecast. A large gap means the edit did something the method did not intend. The tools here report that gap on every round.
+3. **Measure three things beyond the target:** unseen examples of the same behavior (did it generalize, or memorize?), unrelated behaviors, and general loss.
+4. **Never judge an edit by re-sampling with the same seed.** Compare distributions, or use shared-noise sampling.
+5. **Behaviors are not stored in a few weights.** Importance is spread over a third of the model. Editing "the weights responsible" means editing a great many.
+6. **Precision is a free variable; structure is not.** These models tolerate heavy rounding of their weights. That leaves room for storing or shipping them compactly, and it means low-order bits cannot be relied on to carry anything.
+
+## Limits
+
+- **One model, and a weak one.** 53.7% on the test items. On a model this close to chance, "right" and "wrong" answers are often near-ties.
+- **One kind of behavior.** Grammatical preference between two sentences. Nothing here has been tested on question answering or instruction following.
+- **Gradient × weight is a first-order measure.** Section 2 shows exactly where it fails.
+- **Routing changes are counted per item.** "At least one token rerouted" saturates at 100% quickly. The next runs count the share of routing decisions that changed.
+- **Sampling used 36 continuations of 24 tokens** from 12 prompts, at temperature 0.8.
+- **No statistical error bars yet.** With 670 items, an accuracy difference under about 4 points is noise.
+
+## Running it
+
+```bash
+scripts/weight_study.sh runs/wp-noloop 1 noloop     # checkpoint, loop count, name
+```
+
+It builds a CPU-only binary in `target-study/` and writes `runs/study/{attribute,perturb,tune}-<name>.{json,md}`. The three steps are also commands on their own: `loopmind study-attribute`, `study-perturb`, and `study-tune`. On this laptop's CPU, one model takes roughly two to three hours, and a GPU training run alongside it slows by about 15%.
+
+The code is in [`crates/loopmind-train/src/study.rs`](../crates/loopmind-train/src/study.rs). The engine functions it builds on (reading and writing weights by name, and the gradient of an answer's log-probability with respect to every weight) are in [`crates/loopmind-model/src/engine.rs`](../crates/loopmind-model/src/engine.rs), with a test that checks the gradient against a finite difference.
+
+## Next iterations
+
+1. Finish the four-way edit comparison, then repeat it at a smaller step.
+2. Run all three steps on the looped model at 4 loops. Routing happens on every pass there, so the discontinuity should be worse.
+3. Test whether the instability is the routing: edit with the routing frozen to the unedited model's choices and see if the predictions hold.
+4. Repeat on the 500M-token models, where far more answers are confidently right.
+5. Move from grammar to answers: the same tools on question-and-answer pairs from the SFT models.

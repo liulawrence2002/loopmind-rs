@@ -193,6 +193,37 @@ pub(crate) fn routes(
         .collect()
 }
 
+/// (share of items with any routing change, mean share of routing slots that moved)
+/// between two sets of routing fingerprints. The second is a lower bound: two moves that
+/// cancel within one item are not seen.
+pub(crate) fn routing_change(before: &[Vec<f32>], after: &[Vec<f32>], layers: usize) -> (f64, f64) {
+    let (mut items, mut slots) = (0usize, 0.0f64);
+    for (old, new) in before.iter().zip(after) {
+        let moved: f64 = old
+            .iter()
+            .zip(new)
+            .map(|(x, y)| f64::from((x - y).abs()))
+            .sum::<f64>()
+            / 2.0
+            / layers.max(1) as f64;
+        items += usize::from(old != new);
+        slots += moved;
+    }
+    let count = before.len().max(1) as f64;
+    (items as f64 / count, slots / count)
+}
+
+/// `0.0123`, or scientific notation for a value too large to read otherwise.
+fn readable(value: f64) -> String {
+    if !value.is_finite() {
+        "not finite".into()
+    } else if value.abs() >= 1000.0 {
+        format!("{value:.1e}")
+    } else {
+        format!("{value:.4}")
+    }
+}
+
 /// The share of margins above zero.
 pub(crate) fn accuracy(margins: &[f32]) -> f64 {
     margins.iter().filter(|margin| **margin > 0.0).count() as f64 / margins.len().max(1) as f64
@@ -991,6 +1022,9 @@ pub struct PerturbResult {
     pub wrong_to_right: f64,
     /// Share of items where some token is routed to different experts than before.
     pub rerouted: f64,
+    /// Mean share of routing decisions that changed (a lower bound).
+    #[serde(default)]
+    pub rerouted_slots: f64,
     pub val_loss: f64,
     pub drift: SamplingDrift,
 }
@@ -1250,6 +1284,11 @@ pub fn perturb(options: &PerturbOptions) -> Result<PerturbReport, TrainError> {
                 .count() as f64
                 / contrasts.len() as f64
         };
+        let moved = routing_change(
+            &base_routes,
+            &routes(&engine, &contrasts, loops, pad),
+            engine.config().n_core_layers,
+        );
         let result = PerturbResult {
             label: perturbation.label(),
             perturbation,
@@ -1259,12 +1298,8 @@ pub fn perturb(options: &PerturbOptions) -> Result<PerturbReport, TrainError> {
             mean_margin: mean(&after),
             right_to_wrong: flips(true),
             wrong_to_right: flips(false),
-            rerouted: routes(&engine, &contrasts, loops, pad)
-                .iter()
-                .zip(&base_routes)
-                .filter(|(after, before)| after != before)
-                .count() as f64
-                / contrasts.len() as f64,
+            rerouted: moved.0,
+            rerouted_slots: moved.1,
             val_loss: probe.val_loss(&engine)?,
             drift: probe.drift(&engine)?,
         };
@@ -1307,25 +1342,22 @@ pub fn perturb_markdown(report: &PerturbReport) -> String {
         100.0 * report.base_accuracy,
         report.base_val_loss
     );
-    out.push_str("Sampling columns compare with the unedited model under the same random draws. *Distribution shift* is the total-variation distance between the two next-token distributions: no sampler can agree more often than 1 minus it. *Same token* is how often two samplers do agree on the unedited model's own text: the usual one (a uniform draw looked up in the cumulative distribution, **CDF**) and Gumbel-noise sampling (**noise**). *Tokens before split* is free-running, out of the continuation length.\n\n| Change to the weights | Size of change | Answers right | Right→wrong | Wrong→right | Rerouted | Held-out loss | Distribution shift | Same token, CDF | Same token, noise | Tokens before split, CDF | Tokens before split, noise |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+    out.push_str("Sampling columns compare with the unedited model under the same random draws. *Distribution shift* is the total-variation distance between the two next-token distributions: no sampler can agree more often than 1 minus it. *Same token* is how often two samplers do agree on the unedited model's own text: the usual one (a uniform draw looked up in the cumulative distribution, **CDF**) and Gumbel-noise sampling (**noise**). *Tokens before split* is free-running, out of the continuation length.\n\n| Change to the weights | Size of change | Answers right | Right→wrong | Wrong→right | Items rerouted | Routing decisions changed | Held-out loss | Distribution shift | Same token, CDF | Same token, noise | Tokens before split, CDF | Tokens before split, noise |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
     for result in &report.results {
         let loss = if result.val_loss.is_finite() {
             format!("{:.3}", result.val_loss)
         } else {
             "not finite".to_string()
         };
-        let size = if result.relative_change.is_finite() {
-            format!("{:.4}", result.relative_change)
-        } else {
-            "not finite".to_string()
-        };
+        let size = readable(result.relative_change);
         out.push_str(&format!(
-            "| {} | {size} | {:.1}% | {:.1}% | {:.1}% | {:.0}% | {loss} | {:.3} | {:.1}% | {:.1}% | {:.1} | {:.1} |\n",
+            "| {} | {size} | {:.1}% | {:.1}% | {:.1}% | {:.0}% | {:.1}% | {loss} | {:.3} | {:.1}% | {:.1}% | {:.1} | {:.1} |\n",
             result.label,
             100.0 * result.accuracy,
             100.0 * result.right_to_wrong,
             100.0 * result.wrong_to_right,
             100.0 * result.rerouted,
+            100.0 * result.rerouted_slots,
             result.drift.total_variation,
             100.0 * result.drift.same_token,
             100.0 * result.drift.same_token_noise,
@@ -1451,6 +1483,9 @@ pub struct TuneRound {
     pub changed: f64,
     /// Share of all items routed differently from the unedited model.
     pub rerouted: f64,
+    /// Mean share of routing decisions that changed (a lower bound).
+    #[serde(default)]
+    pub rerouted_slots: f64,
     /// Gain in the tuned items' mean margin this round: predicted by the gradient, and measured.
     pub predicted_gain: f64,
     pub measured_gain: f64,
@@ -1551,21 +1586,25 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
             .iter()
             .any(|target| contrast.group.contains(target.as_str()))
     };
-    // Alternate items of each target group between the tuned and held-out halves.
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    // Split each target group's items between the tuned and held-out halves by a hash of
+    // the item id, so the split does not follow any pattern in the file order.
     let (mut tuned, mut held_out, mut other) = (Vec::new(), Vec::new(), Vec::new());
     for (index, contrast) in contrasts.iter().enumerate() {
         if !is_target(contrast) {
             other.push(index);
             continue;
         }
-        let count = seen.entry(contrast.group.as_str()).or_insert(0);
-        if (*count).is_multiple_of(2) {
+        let hash = contrast
+            .id
+            .bytes()
+            .fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+            });
+        if mix(hash ^ study.seed).is_multiple_of(2) {
             tuned.push(index);
         } else {
             held_out.push(index);
         }
-        *count += 1;
     }
     if tuned.is_empty() || held_out.is_empty() {
         return Err(TrainError::new(format!(
@@ -1581,7 +1620,8 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
         .map(|value| f64::from(*value) * f64::from(*value))
         .sum::<f64>()
         .sqrt();
-    let last_core = engine.config().n_core_layers.saturating_sub(1);
+    let layers = engine.config().n_core_layers;
+    let last_core = layers.saturating_sub(1);
     let probe = Probe::new(&engine, &options.perturb)?;
     let base_routes = routes(&engine, &contrasts, loops, pad);
     let tuned_items: Vec<&Contrast> = tuned.iter().map(|index| &contrasts[*index]).collect();
@@ -1595,6 +1635,11 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
      -> Result<TuneRound, TrainError> {
         let all = margins(engine, &contrasts, loops, pad)?;
         let (changed, relative_change) = edit_size(&weights, current);
+        let moved = routing_change(
+            &base_routes,
+            &routes(engine, &contrasts, loops, pad),
+            layers,
+        );
         Ok(TuneRound {
             round,
             tuned: accuracy(&subset(&all, &tuned)),
@@ -1603,12 +1648,8 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
             val_loss: probe.val_loss(engine)?,
             relative_change,
             changed,
-            rerouted: routes(engine, &contrasts, loops, pad)
-                .iter()
-                .zip(&base_routes)
-                .filter(|(after, before)| after != before)
-                .count() as f64
-                / contrasts.len() as f64,
+            rerouted: moved.0,
+            rerouted_slots: moved.1,
             predicted_gain: gains.0,
             measured_gain: gains.1,
         })
@@ -1685,7 +1726,7 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
 
 pub fn tune_markdown(report: &TuneReport) -> String {
     let mut out = format!(
-        "# Targeted weight edits of {}\n\nGoal: fix wrong answers in the groups matching {:?}, at r = {}. {} items drive the edits, {} unseen items of the same groups are held out, and {} items of other groups show side effects. Each round changes the weights by {:.2}% of their norm.\n\nUnedited: tuned {:.1}%, held-out {:.1}%, other groups {:.1}%, held-out loss {:.3}.\n\n## After the last round\n\n| Weights edited | Tuned | Held-out | Other groups | Held-out loss | Weights changed | Size of change | Rerouted | Distribution shift | Same token, CDF | Same token, noise |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "# Targeted weight edits of {}\n\nGoal: fix wrong answers in the groups matching {:?}, at r = {}. {} items drive the edits, {} unseen items of the same groups are held out, and {} items of other groups show side effects. Each round changes the weights by {:.2}% of their norm.\n\nUnedited: tuned {:.1}%, held-out {:.1}%, other groups {:.1}%, held-out loss {:.3}.\n\n## After the last round\n\n| Weights edited | Tuned | Held-out | Other groups | Held-out loss | Weights changed | Size of change | Routing decisions changed | Distribution shift | Same token, CDF | Same token, noise |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
         report.checkpoint,
         report.targets,
         report.loops,
@@ -1703,7 +1744,7 @@ pub fn tune_markdown(report: &TuneReport) -> String {
             continue;
         };
         out.push_str(&format!(
-            "| {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:.4} | {:.0}% | {:.3} | {:.1}% | {:.1}% |\n",
+            "| {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:.4} | {:.1}% | {:.3} | {:.1}% | {:.1}% |\n",
             run.label,
             100.0 * last.tuned,
             100.0 * last.held_out,
@@ -1711,24 +1752,24 @@ pub fn tune_markdown(report: &TuneReport) -> String {
             last.val_loss,
             100.0 * last.changed,
             last.relative_change,
-            100.0 * last.rerouted,
+            100.0 * last.rerouted_slots,
             run.drift.total_variation,
             100.0 * run.drift.same_token,
             100.0 * run.drift.same_token_noise
         ));
     }
-    out.push_str("\nThe last three columns compare sampled generation with the unedited model under the same random draws: the shift in the next-token distribution, and how often the usual sampler (CDF) and Gumbel-noise sampling pick the same token.\n\n## Round by round\n\nGain is the change in the tuned items' mean margin in that round: what the gradient predicted, then what happened.\n\n| Weights edited | Round | Tuned | Held-out | Other groups | Held-out loss | Rerouted | Predicted gain | Measured gain |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+    out.push_str("\nThe last three columns compare sampled generation with the unedited model under the same random draws: the shift in the next-token distribution, and how often the usual sampler (CDF) and Gumbel-noise sampling pick the same token.\n\n## Round by round\n\nGain is the change in the tuned items' mean margin in that round: what the gradient predicted, then what happened.\n\n| Weights edited | Round | Tuned | Held-out | Other groups | Held-out loss | Routing decisions changed | Predicted gain | Measured gain |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
     for run in &report.runs {
         for round in &run.rounds {
             out.push_str(&format!(
-                "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.0}% | {:+.3} | {:+.3} |\n",
+                "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:+.3} | {:+.3} |\n",
                 run.label,
                 round.round,
                 100.0 * round.tuned,
                 100.0 * round.held_out,
                 100.0 * round.other,
                 round.val_loss,
-                100.0 * round.rerouted,
+                100.0 * round.rerouted_slots,
                 round.predicted_gain,
                 round.measured_gain
             ));
