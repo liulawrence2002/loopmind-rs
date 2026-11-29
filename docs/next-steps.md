@@ -13,7 +13,7 @@ Two models with the **same 9.9M parameters**, trained on the **same 50M tokens**
 | Model | Held-out loss (lower is better) | Training speed |
 | --- | ---: | ---: |
 | LoopMind, at its best loop count (4) | 4.200 | 11,700 tokens/s |
-| The same model with the loop turned off | **4.138** | **25,800 tokens/s** |
+| The same model with the loop turned off | **4.138** | **26,000 tokens/s** |
 
 The no-loop model is 0.062 nats better (about 6% lower perplexity) and trains 2.2 times faster. It was ahead at every checkpoint from step 200 on.
 
