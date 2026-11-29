@@ -204,7 +204,23 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 
 ### 5.4 Recipe ablations
 
-**[pending]** The four LoopMind variants at 50M tokens against LoopMind as designed (4.200) and no recurrence (4.138).
+Held-out loss at 50M tokens on the full validation split. Three of the four are in; loop mean 2 is training.
+
+| Model | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | BLiMP at r = 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LoopMind as designed | 4.321 | 4.219 | **4.200** | 4.235 | 4.300 | 4.375 | 55.9% |
+| No recurrence | **4.138** | | | | | | 56.0% |
+| State normalization | 4.217 | 4.129 | **4.089** | 4.108 | 4.148 | 4.162 | 57.0% |
+| Fixed loop count of 4 | 4.869 | 4.329 | **4.165** | 4.253 | 4.423 | 4.591 | 57.4% |
+| Full backpropagation, cap 8 | 4.328 | 4.220 | **4.195** | 4.224 | 4.291 | 4.375 | 57.1% |
+
+- **Normalizing the state turns the result around.** With `s = RMSNorm(Core(s) + e)`, the looped model reaches 4.089: 0.111 better than without it, and 0.049 better than the same parameters run once. It cost 256 parameters. The lead appeared after step 300 of 1,526 and grew.
+- **It also flattens the loop curve.** At `r = 32` the normalized model is 0.073 above its best; the original was 0.175 above. Its best is still at the training mean.
+- **A fixed loop count buys accuracy at that count and loses the dial.** It is 0.035 better at `r = 4` and far worse everywhere else (4.869 at `r = 1`).
+- **Backpropagating through every pass changed nothing** at a mean of 4 loops. Truncation to the last 4 passes is not what held the model back.
+- These are single seeds. The second no-recurrence seed, which sets how large a difference must be to count, is the next run.
+
+The plain-addition re-injection was this project's own simplification of the design it follows ([architecture.md, Decision 3](architecture.md#decision-3-add-the-input-back-in-on-every-pass)). The result says that simplification was the largest single cause of the looped model's deficit.
 
 ### 5.5 More loops at inference
 

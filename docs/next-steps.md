@@ -24,6 +24,8 @@ Three cautions before reading too much into this:
 
 The other open questions are still being measured: the 10-layer model with distinct layers, LoopMind trained with deeper loops, and everything again at 500M tokens.
 
+**Update, 2026-11-29.** The first suspect below turned out to be right. Normalizing the state after the input is re-added brings the looped model to 4.089, ahead of the no-loop model's 4.138 ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)). A fixed loop count helps a little at that count (4.165); full backpropagation does not (4.195). The pipeline has moved on to a second round of looped variants built on those results. The rest of this page is kept as written, as the record of what was planned before the results.
+
 ## What "not working" means
 
 There are three separate things that could fail. They need different responses, so it helps to name them.

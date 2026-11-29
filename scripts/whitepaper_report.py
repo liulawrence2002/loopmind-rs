@@ -266,35 +266,65 @@ def main() -> None:
             writer.writerows(scaling)
         out.append("")
 
-    variants = [("State normalized after re-injection", "wp-abl-statenorm"),
-                ("Fixed loop count of 4", "wp-abl-fixed4"),
-                ("Gradients through all passes, capped at 8", "wp-abl-fullbptt"),
-                ("Loop mean 2", "wp-abl-loop2")]
-    ablation_rows = []
-    for label, stage in variants:
-        full = held_out(stage)
-        if not full:
-            continue
-        val = full["loss"]
-        bench = read_json(BENCH / f"{stage}.json")
-        blimp = pct(headline(bench, "blimp", "r4")) if bench and "r4" in bench["mean"] else ""
-        best_r, best_loss = min(by_loops(val), key=lambda p: p[1])
-        cells = [f"{val[f'r{r}']:.3f}" if f"r{r}" in val else "" for r in (1, 2, 4, 8, 16, 32)]
-        ablation_rows.append(f"| {label} | " + " | ".join(cells) + f" | **{best_loss:.3f}** (r = {best_r}) | {blimp} | {throughput(metrics(stage))} |")
+    def quick_score(stage: str, key: str) -> str:
+        """Accuracy on the easy-question set (evals/quick.jsonl) at loop count `key`."""
+        report = read_json(BENCH / f"quick-{stage}.json")
+        if not report or "quick" not in report["tasks"]:
+            return ""
+        scores = report["tasks"]["quick"]
+        score = scores.get(key) or scores[min(scores, key=loops_of)]
+        return pct(score["acc_norm"])
+
+    def variant_rows(variants) -> list[str]:
+        rows = []
+        for label, stage in variants:
+            full = held_out(stage)
+            if not full:
+                continue
+            val = full["loss"]
+            best_r, best_loss = min(by_loops(val), key=lambda p: p[1])
+            key = f"r{best_r}"
+            bench = read_json(BENCH / f"{stage}.json")
+            blimp = ""
+            if bench and "blimp" in bench["tasks"]:
+                scores = bench["tasks"]["blimp"]
+                blimp = pct((scores.get(key) or scores[max(scores, key=loops_of)])["acc"])
+            cells = [f"{val[f'r{r}']:.3f}" if f"r{r}" in val else "" for r in (1, 2, 4, 8, 16, 32)]
+            rows.append(f"| {label} | " + " | ".join(cells) + f" | **{best_loss:.3f}** (r = {best_r}) | {blimp} | "
+                        f"{quick_score(stage, key)} | {throughput(metrics(stage))} |")
+        return rows
+
+    header = ["| Model | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | Best | BLiMP | Easy questions | Train tokens/s |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    references = variant_rows([("LoopMind as designed", "wp-loop4"), ("No recurrence", "wp-noloop")])
+    ablation_rows = variant_rows([
+        ("State normalized after re-injection", "wp-abl-statenorm"),
+        ("Fixed loop count of 4", "wp-abl-fixed4"),
+        ("Gradients through all passes, capped at 8", "wp-abl-fullbptt"),
+        ("Loop mean 2", "wp-abl-loop2")])
     if ablation_rows:
-        base, plain = held_out("wp-loop4"), held_out("wp-noloop")
-        refs = []
-        if base:
-            r, loss = min(by_loops(base["loss"]), key=lambda p: p[1])
-            refs.append(f"LoopMind as designed: {loss:.3f} at r = {r}")
-        if plain:
-            refs.append(f"no recurrence: {plain['loss']['r1']:.3f}")
         out += ["## Recipe ablations at 50M tokens", "",
-                "Each row is LoopMind (loop mean 4) with one change, trained and scored like the 50M runs above. "
-                "Held-out loss on the full validation split by r; BLiMP at r = 4. "
-                + ("For comparison, " + "; ".join(refs) + "." if refs else ""), "",
-                "| Change | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | Best | BLiMP | Train tokens/s |",
-                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"] + ablation_rows + [""]
+                "Each ablation is LoopMind (loop mean 4) with one change, trained and scored like the 50M runs above. "
+                "Held-out loss on the full validation split by r. BLiMP and the easy-question set (chance 25%) "
+                "are at the best loop count.", ""] + header + references + ablation_rows + [""]
+    round_two = variant_rows([
+        ("Second seed of the no-recurrence model", "wp-noloop-s7"),
+        ("Top-8 experts", "wp-r2-w8"),
+        ("Top-8 experts, no loop", "wp-r2-w8-noloop"),
+        ("Soft routing", "wp-r2-soft"),
+        ("Sampled routing in training", "wp-r2-sampled"),
+        ("Plain recipe, 4 loops", "wp-r2-plain4"),
+        ("Plain recipe, 2 loops", "wp-r2-plain2"),
+        ("Deep supervision", "wp-r2-deep"),
+        ("Averaged balance loss", "wp-r2-balance"),
+        ("Chosen combination", "wp-r2-combo")])
+    if round_two:
+        base = picked.get("R2_BASE", "").strip("'") or "nothing"
+        chosen = picked.get("R2_SETTINGS", "").strip("'")
+        out += ["## Round two at 50M tokens", "",
+                f"Looped variants built on LoopMind plus the ablations carried forward ({base}). "
+                + (f"Chosen for the long runs: `{chosen}`." if chosen else "The long-run configuration has not been chosen yet."), ""]
+        out += header + references + round_two + [""]
 
     big = [("LoopMind, 500M tokens", "pretrain-500m", "wp-500m-loop"),
            ("No recurrence, 500M tokens", "wp-500m-noloop", "wp-500m-noloop")]
