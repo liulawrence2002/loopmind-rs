@@ -308,7 +308,25 @@ Every conclusion from the no-loop model's equal-force run repeats on the looped 
 - The pattern is the one both earlier models showed: the coda does what the gradient predicts, and edits that reach the routers get between a fifth and four fifths of it.
 - **The coda does more here.** The same step fixes 98% of the edited items through the coda alone, against 87% in the looped model without the norm, and costs more loss (0.035 against 0.006). That fits the attribution result that this model's coda carries more of the answer.
 - Coda edits still generalize least: unseen items rise 3 points, against 12 to 13 for edits across all weights. With about 155 unseen items that gap is suggestive, not established; it did appear in the other looped model too (61% against 70 to 74%).
-- This run has the equal-step flaw of the second run, so its loss column does not rank the methods. The equal-force version has not been run on this model.
+- This run has the equal-step flaw of the second run, so its loss column does not rank the methods. The equal-force version follows.
+
+The equal-force run on the same model, each round taking the step predicted to raise the edited items' margin by 0.5:
+
+| Weights edited | Edited items right | Unseen items | Rise in held-out loss | Size of the weight change | Routing decisions changed | Measured ÷ predicted gain |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| *Unedited* | 50.3% | 60.6% | – | – | – | – |
+| All weights | 97.0% | 67.1% | 0.009 | 0.12% | 13.5% | 0.80 to 1.05 |
+| Top 1% by gradient | 98.2% | 69.7% | 0.011 | 0.15% | 15.9% | 0.52 to 1.02 |
+| A random 1% | 99.4% | 71.0% | 0.023 | 1.32% | 18.0% | 0.74 to 1.05 |
+| Coda only | 98.2% | 64.5% | 0.040 | 0.60% | 0.0% | 0.96 to 1.01 |
+| Routers only | 75.8% | 63.9% | 0.031 | 0.79% | 44.1% | -0.03 to 0.94 |
+
+- **The full gradient is again the gentlest.** For the same predicted gain it raises held-out loss least (0.009) with the smallest change to the weights, as in the other two models.
+- **The coda is again the predictable one** (0.96 to 1.01 every round), and here it is also the most damaging (0.040), more so than in the other models. That fits this model putting more of the answer in the coda.
+- **The routers respond worst to a gradient**, as before: one round even moved the margin slightly the wrong way.
+- On three models, every conclusion of the equal-force comparison now holds: damage follows force, not location; predictability follows routing; and the routers should not be steered by gradient.
+
+
 
 **Where this leaves the comparison.**
 
