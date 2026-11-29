@@ -155,6 +155,11 @@ Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosin
 
 The base control was added on 2026-11-29, after the first round-two variant (top-8) had finished and before any other had. That variant differed from the best ablation in two settings at once, and the run that would separate them was missing ([Section 5.4](#54-recipe-ablations)). The control changes no rule. If rule 4 ends at the base, the control is the "one more 50M run" of its last clause.
 
+What the control decides was written on 2026-11-29 while it was at about step 700 of 1,526, before its held-out loss or its validation curve had been read:
+
+- **Fixed loops.** If the control is more than 0.01 worse than state normalization alone, the variants not yet trained drop the fixed loop count and train with a variable one. The two plain recipes keep theirs, since they depend on it. Otherwise the fixed count stays. The 0.01 is the tolerance rule 4 already gives a combination.
+- **Width.** The variants not yet trained keep 8 active experts only if the top-8 run has a lower loss than the control, which is rule 4's own test for width. Otherwise they train with 2.
+
 Rules 3 to 5 replaced an earlier rule 3 on 2026-11-28. The earlier rule adopted the single best ablation if it beat the default by 0.02. It was replaced before any round-two variant was trained, but **after** the first ablation (state normalization) was half finished and its partial curve had been looked at; that curve is what prompted the review. The fixed-loop, full-backpropagation, and loop-mean-2 ablations had not started.
 
 Rule 2 was revised once. It first compared benchmark means, with a 0.5-point margin. The first 50M model then scored at chance on seven of the eight tasks ([Section 5.1](#51-first-results-at-50m-tokens)), so a benchmark mean could not separate two 50M models. The rule was changed to held-out loss on 2026-11-28, before the mean-8 model was trained.
