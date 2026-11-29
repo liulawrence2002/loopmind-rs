@@ -60,6 +60,7 @@ The prelude maps the embedded tokens to a state `e`. The core then runs `r` time
 | LoopMind (mean 8) | 9.91M | 2.38M | 2 + 2r | Poisson(8), 1–32 |
 | No recurrence | 9.91M | 2.38M | 4 | 1 |
 | Unshared, 10 layers | 30.0M | 4.79M | 10 | 1 |
+| Single-pass baseline at equal time | 9.91M | 2.38M | 4 | 1, for about 2.8 times the steps |
 
 - **No recurrence** has LoopMind's exact layers and is trained with `r = 1`. It isolates what looping adds at fixed parameters.
 - **Unshared** gives each of the 10 layer passes its own weights: 8 distinct core layers, run once. It matches LoopMind's compute at `r = 4` with three times the parameters. It is the usual way to spend the same compute.
@@ -179,6 +180,10 @@ Any pair that matches a question or an answer of the easy-question set is droppe
 The base control was added on 2026-11-29, after the first round-two variant (top-8) had finished and before any other had. That variant differed from the best ablation in two settings at once, and the run that would separate them was missing ([Section 5.4](#54-recipe-ablations)). The control changes no rule. If rule 4 ends at the base, the control is the "one more 50M run" of its last clause.
 
 A second control was added the same day, after the soft-routing run: the state-normalized model run once. Until then the best looped model, which has the norm, was being compared with a no-recurrence model that does not. The control changes no rule; it is the chosen model's twin at 50M tokens if rule 4 ends at state normalization alone, and the twin of whatever is chosen is now trained at 50M tokens before the 500M runs start, not after them.
+
+6. **Equal training time.** Before the 500M runs, the single-pass baseline is trained once more at 50M scale, for as many steps as it runs in the time the looped model took for its 50M tokens. The two speeds are measured back to back just before. The extra steps come from the 500M build of the same sources and mix, with the learning-rate schedule spanning them, and the model is scored on the same 50M validation split. The looped model is called the better use of training time only if its best held-out loss is lower than this run's by `T`. If it is higher by `T`, the paper says the loop costs more time than it is worth at this scale. Anything in between is reported as a tie.
+
+Rule 6 was added on 2026-11-29, before the run it decides. When it was written, the looped model led the single-pass models by 0.049 at equal tokens, and nothing was known about equal time.
 
 Rule 5 was revised on 2026-11-29, after the twin of the likely choice had been trained, and before any 500M run. It first named the twin as the 500M opponent. The twin of the state-normalized model scored 4.179, worse than the plain no-recurrence model's 4.138, so keeping the rule would have measured the looped model against a handicapped single pass. The revision can only make the comparison harder for the looped model.
 

@@ -379,6 +379,28 @@ def main() -> None:
                 + (f"Chosen for the long runs: `{chosen}`." if chosen else "The long-run configuration has not been chosen yet."), ""]
         out += header + references + round_two + [""]
 
+    # Equal training time: the single-pass baseline trained for as long as the looped model.
+    timed = held_out("wp-time-baseline")
+    looped_stage = picked.get("LONG_STAGE", "")
+    baseline_stage = picked.get("LONG_BASELINE_STAGE", "")
+    if timed and looped_stage and held_out(looped_stage):
+        speeds = picked.get("EQUAL_TIME_SPEEDS", "/").split("/")
+        steps = int(picked.get("EQUAL_TIME_STEPS", "0") or 0)
+        rows = [("Looped model, 50M tokens", looped_stage, "1,526"),
+                ("Single-pass baseline, 50M tokens", baseline_stage, "1,526"),
+                (f"Single-pass baseline, {steps * 32768 / 1e6:.0f}M tokens (equal time)", "wp-time-baseline", f"{steps:,}")]
+        out += ["## Equal training time at 50M scale", "",
+                f"Measured back to back, the looped model trained at {speeds[0]} tokens/s and the baseline at {speeds[-1]}. "
+                "The baseline was trained again for as many steps as it runs in the looped model's training time, on a "
+                "random sample of the 500M build of the same sources, and scored on the same 50M validation split.", "",
+                "| Model | Steps | Held-out loss (best r) |", "| --- | ---: | ---: |"]
+        for label, stage, count in rows:
+            report = held_out(stage)
+            if report:
+                key, value = min(report["loss"].items(), key=lambda kv: kv[1])
+                out.append(f"| {label} | {count} | {value:.3f} ({key}) |")
+        out.append("")
+
     big = [("LoopMind, 500M tokens", "pretrain-500m", "wp-500m-loop"),
            ("No recurrence, 500M tokens", "wp-500m-noloop", "wp-500m-noloop")]
     big_reports = [(label, run, read_json(BENCH / f"{stage}.json")) for label, run, stage in big]
