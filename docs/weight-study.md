@@ -229,6 +229,26 @@ Steps of 0.1% instead of 0.3%, and the items split between edited and held-out b
 - **The smaller step removed the oscillation.** No method went backwards. So the instability in the first run was partly step size, as suspected.
 - **Unseen items improve by 7 to 14 points** for every method. With 155 items the methods still cannot be ranked on this, and the round-to-round swings (61% to 72% and back for "all weights") show how noisy it is.
 
+### Third run: six ways to edit, all after the last router
+
+The starter algorithms in [`supplementary/lab`](../supplementary/lab/README.md), on the same items and step size, each confined to weights after the last router:
+
+| Algorithm | Edited items right | Unseen items, same kind | Rise in held-out loss | Shift in next-token probabilities |
+| --- | ---: | ---: | ---: | ---: |
+| *Unedited* | 56.4% | 52.9% | – | – |
+| Plain gradient | 100% | 65.2% | 0.018 | 7.0% |
+| Anchored (pulled back toward the original weights where other behavior is sensitive) | 100% | 60.6% | **0.007** | **4.1%** |
+| Projected (the part that hurts other behavior removed) | 100% | 65.2% | 0.015 | 6.9% |
+| Low-rank (4 directions per matrix) | 100% | 61.3% | 0.025 | 8.6% |
+| Gradient, then snapped to 8-bit weights | 100% | 66.5% | 0.020 | 7.7% |
+| Hybrid (gradient here, evolution on the routers) | 100% | 63.9% | 0.018 | 7.1% |
+
+- **Anchoring does what it is for.** It reaches the same 100% for well under half the damage of the plain gradient (0.007 against 0.018) and moves sampled text least. Its unseen-item score is lower, though within the noise of 155 items.
+- **Projection helps a little** (0.015 against 0.018) at the cost of one extra gradient per round.
+- **A low-rank edit is not gentler here.** It did slightly more damage than the full update.
+- **An edit survives 8-bit weights.** Snapping to the grid after every step changes 1.8% of routing decisions and costs almost nothing extra.
+- These are first versions with default settings, one run each. The ordering on damage is the finding; the unseen-item column cannot rank them.
+
 **Where this leaves the comparison.** Confining edits to weights after the last router is the one choice here with a clear advantage: it is predictable, and it reaches the same result with less collateral damage. It still does not make an edit *generalize* better. A run with every method given the same predicted gain per round is queued.
 
 ## 6. The looped model
