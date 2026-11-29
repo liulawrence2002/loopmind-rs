@@ -289,7 +289,7 @@ The rules as they stand are in [whitepaper.md, Section 4.6](../whitepaper.md#46-
 | Micro-batch: 2 or 4 sequences per pass only if at least 10% faster | 11-29 02:25 (`1e8d1c5`) | the review's point that the GPU read 23% busy | none | 03:52: batch of 1 |
 | Second seeds | 11-28 12:07: the original 50M pair | nothing trained | 11-29 02:25: the no-recurrence seed moved early to set T. 05:18: the stage follows the chosen model and its twin. With rule 5 revised, the baseline's second seed (`wp-noloop-s7`) already exists | the looped model's second seed is still to run |
 
-## 9. State now (2026-11-29, about 16:00)
+## 9. State now (2026-11-29, about 16:20)
 
 **Results at 50M tokens.** One seed each unless noted. Held-out loss is on the full validation split. BLiMP and the easy set are at the `r` with the best loss. The easy set is `acc_norm` with chance at 25%. Speeds from the mean-8 run on are lowered by CPU jobs sharing the machine, and the 2-loop plain run's by a thermal clamp.
 
@@ -312,7 +312,7 @@ The rules as they stand are in [whitepaper.md, Section 4.6](../whitepaper.md#46-
 | `wp-r2b-plain4` | plain recipe, fixed 4 loops | 4.221 (4) | 5.007 | 55.2 | 33.8 | 11,437 |
 | `wp-r2b-plain2` | plain recipe, fixed 2 loops | 4.128 (2) | 4.388 | 56.9 | 34.2 | 17,478 |
 | `wp-r2b-deep` | deep supervision, state norm | 4.112 (4) | 4.194 | 57.3 | 34.0 | 10,110 |
-| `wp-r2b-sampled` | sampled routing, state norm | running | | | | |
+| `wp-r2b-sampled` | sampled routing, state norm | 4.176 (4) | 4.264 | | | 10,656 |
 
 BLiMP spans 55.2–58.9% and the easy set 32.0–35.0% across these runs. Two seeds of one model differ by 1.1 BLiMP points, so neither ranks the models.
 
@@ -323,12 +323,12 @@ BLiMP spans 55.2–58.9% and the easy set 32.0–35.0% across these runs. Two se
 - one sequence per forward pass;
 - no fixed loop count except in the plain recipes;
 - two active experts;
-- soft routing, the plain recipe, and deep supervision not adopted;
+- soft routing, sampled routing, the plain recipe, and deep supervision not adopted;
 - the 500M baseline is the stronger single-pass model at 50M.
 
-If neither remaining variant beats 4.089 by 0.03 with its lead holding, the code chooses state norm alone for the long runs. It needs no extra 50M run, since that exact model is `wp-abl-statenorm` and its twin is `wp-statenorm-noloop`. The baseline would then be the plain no-recurrence model (4.138 against 4.179).
+If the remaining variant does not beat 4.089 by 0.03 with its lead holding, the code chooses state norm alone for the long runs. It needs no extra 50M run, since that exact model is `wp-abl-statenorm` and its twin is `wp-statenorm-noloop`. The baseline would then be the plain no-recurrence model (4.138 against 4.179).
 
-**Running:** sampled routing, at step 1,282 of 1,526 at 16:03, and behind state norm at steps 1,000 and 1,200.
+**Sampled routing** finished at 16:17 and scored 4.176 at 16:20, behind state norm at steps 1,000 and 1,500 as well. Its benchmarks were still running. Two runs remain in round two: the averaged balance loss and the top-8 no-loop twin.
 
 **Planned order of what remains** (`scripts/whitepaper.sh`; times are the session's estimates at 15:41, before any delay from heat or a suspend):
 

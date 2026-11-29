@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Pretrain on the 500M-token mix (configs/pretrain-500m.toml) and resume after a crash.
 #
+# Standalone use only. scripts/whitepaper.sh runs this stage itself, with the model its
+# rules chose, in the same run directory (runs/pretrain-500m); do not run both.
+#
 #   cargo build --release -p loopmind --features cuda
 #   ./target/release/loopmind prepare-pretrain --config configs/data-500m.toml
 #   setsid nohup scripts/pretrain-500m.sh > /dev/null 2>&1 &
