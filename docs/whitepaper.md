@@ -101,6 +101,7 @@ The mix is FineWeb-Edu 53%, Cosmopedia v2 25%, Simple English Wikipedia 10%, Tin
 | Steps | 1,526 at 50M tokens, 15,259 at 500M |
 | Gradient clipping | global norm 1.0 |
 | Precision | f32 weights and optimizer state |
+| Sequences per forward pass | 1. With a fixed loop count several sequences can share a pass, but on this GPU two at a time trained 14% slower and four ran out of memory |
 | Hardware | one RTX 4070 Laptop GPU (8 GB); Rust 1.100 with Burn 0.22 on CUDA |
 
 Each run uses seed 42 and one epoch. The main 50M pair, LoopMind (mean 4) and no recurrence, is also trained at seed 7, which changes the initialization, the data order, and the sampled loop counts. Validation measures next-token loss on 64 held-out pretrain sequences at fixed `r`.
@@ -204,7 +205,7 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 
 ### 5.4 Recipe ablations
 
-Held-out loss at 50M tokens on the full validation split. Three of the four are in; loop mean 2 is training.
+Held-out loss at 50M tokens on the full validation split.
 
 | Model | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | r = 32 | BLiMP at r = 4 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -213,12 +214,16 @@ Held-out loss at 50M tokens on the full validation split. Three of the four are 
 | State normalization | 4.217 | 4.129 | **4.089** | 4.108 | 4.148 | 4.162 | 57.0% |
 | Fixed loop count of 4 | 4.869 | 4.329 | **4.165** | 4.253 | 4.423 | 4.591 | 57.4% |
 | Full backpropagation, cap 8 | 4.328 | 4.220 | **4.195** | 4.224 | 4.291 | 4.375 | 57.1% |
+| Loop mean 2 | 4.221 | **4.188** | 4.216 | 4.290 | 4.392 | 4.498 | 56.7% (at r = 2) |
 
 - **Normalizing the state turns the result around.** With `s = RMSNorm(Core(s) + e)`, the looped model reaches 4.089: 0.111 better than without it, and 0.049 better than the same parameters run once. It cost 256 parameters. The lead appeared after step 300 of 1,526 and grew.
 - **It also flattens the loop curve.** At `r = 32` the normalized model is 0.073 above its best; the original was 0.175 above. Its best is still at the training mean.
 - **A fixed loop count buys accuracy at that count and loses the dial.** It is 0.035 better at `r = 4` and far worse everywhere else (4.869 at `r = 1`).
 - **Backpropagating through every pass changed nothing** at a mean of 4 loops. Truncation to the last 4 passes is not what held the model back.
-- These are single seeds. The second no-recurrence seed, which sets how large a difference must be to count, is the next run.
+- **Fewer loops in training gave about the same best loss** (4.188 at `r = 2`), at a little over half the training time, and a model that degrades faster when looped more.
+- These are single seeds of each looped variant. Two seeds of the no-recurrence model differ by 0.003 ([Section 5.7](#57-seed-spread)), so the 0.049 lead of the normalized looped model over it is well outside that spread.
+
+Under rule 3, every round-two variant carries both a fixed loop count of 4 and state normalization. Those two were trained apart, never together, so their combination is itself untested until round two.
 
 The plain-addition re-injection was this project's own simplification of the design it follows ([architecture.md, Decision 3](architecture.md#decision-3-add-the-input-back-in-on-every-pass)). The result says that simplification was the largest single cause of the looped model's deficit.
 
@@ -242,7 +247,16 @@ Held-out loss at 50M tokens, on the full validation split:
 
 ### 5.7 Seed spread
 
-**[pending]** The main 50M pair at seeds 42 and 7: how far a rerun moves each model's held-out loss and BLiMP score.
+Two seeds of the no-recurrence model at 50M tokens, differing in initialization, data order, and nothing else:
+
+| Seed | Held-out loss | BLiMP |
+| ---: | ---: | ---: |
+| 42 | 4.138 | 56.0% |
+| 7 | 4.141 | 57.1% |
+
+The losses differ by 0.003, so the threshold of [Section 4.6](#46-decision-rules) is its floor, `T = 0.03`. BLiMP differs by 1.1 points between seeds, which is as large as most BLiMP differences between models in this paper: at 50M tokens BLiMP cannot rank them.
+
+**[pending]** A second seed of the chosen looped model.
 
 ### 5.8 After instruction tuning
 
