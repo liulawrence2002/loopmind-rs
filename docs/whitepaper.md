@@ -315,7 +315,7 @@ Under rule 3, round two started with both a fixed loop count of 4 and state norm
 | Plain recipe, fixed 4 loops | 5.007 | 4.431 | **4.221** | 4.401 | 5.013 | 55.2% | 33.8% |
 | Plain recipe, fixed 2 loops | 4.388 | **4.128** | 4.312 | 4.889 | 5.947 | 56.9% (r = 2) | 34.2% (r = 2) |
 | Deep supervision, state normalization | 4.194 | 4.137 | **4.112** | 4.136 | 4.181 | 57.3% | 34.0% |
-| Sampled routing in training, state normalization | 4.264 | 4.201 | **4.176** | 4.194 | 4.222 | | |
+| Sampled routing in training, state normalization | 4.264 | 4.201 | **4.176** | 4.194 | 4.222 | 57.4% | 31.2% |
 
 - **The norm helps only with the loop.** The state-normalized model run once reaches 4.179. That is 0.041 worse than the no-recurrence model without the norm (4.138) and 0.090 worse than the same model looped (4.089). It trailed the plain no-recurrence model at steps 1,000 and 1,500 too (4.333 against 4.299, 4.185 against 4.146). So the looped model's lead does not come from the 256 extra parameters or from normalizing as such. A likely reason, not measured here: on one pass the norm rescales a state that needed no rescaling, while over several passes it keeps the state from growing as the input is added back each time.
 - **The two ablations that each helped do not combine.** Alone, a fixed loop count improved the best loss by 0.035 and state normalization by 0.111. Together they reach 4.205, no better than the original design (4.200) and 0.116 worse than state normalization alone. The control trailed state normalization alone at step 1,000 (4.378 against 4.292) and at step 1,500 (4.211 against 4.111), so this is not a late accident. These are single runs; the gap is about 40 times the seed gap of the no-recurrence model.

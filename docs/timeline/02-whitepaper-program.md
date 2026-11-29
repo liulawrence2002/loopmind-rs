@@ -312,7 +312,7 @@ The rules as they stand are in [whitepaper.md, Section 4.6](../whitepaper.md#46-
 | `wp-r2b-plain4` | plain recipe, fixed 4 loops | 4.221 (4) | 5.007 | 55.2 | 33.8 | 11,437 |
 | `wp-r2b-plain2` | plain recipe, fixed 2 loops | 4.128 (2) | 4.388 | 56.9 | 34.2 | 17,478 |
 | `wp-r2b-deep` | deep supervision, state norm | 4.112 (4) | 4.194 | 57.3 | 34.0 | 10,110 |
-| `wp-r2b-sampled` | sampled routing, state norm | 4.176 (4) | 4.264 | | | 10,656 |
+| `wp-r2b-sampled` | sampled routing, state norm | 4.176 (4) | 4.264 | 57.4 | 31.2 | 10,656 |
 
 BLiMP spans 55.2–58.9% and the easy set 32.0–35.0% across these runs. Two seeds of one model differ by 1.1 BLiMP points, so neither ranks the models.
 
@@ -328,7 +328,7 @@ BLiMP spans 55.2–58.9% and the easy set 32.0–35.0% across these runs. Two se
 
 If the remaining variant does not beat 4.089 by 0.03 with its lead holding, the code chooses state norm alone for the long runs. It needs no extra 50M run, since that exact model is `wp-abl-statenorm` and its twin is `wp-statenorm-noloop`. The baseline would then be the plain no-recurrence model (4.138 against 4.179).
 
-**Sampled routing** finished at 16:17 and scored 4.176 at 16:20, behind state norm at steps 1,000 and 1,500 as well. Its benchmarks were still running. Two runs remain in round two: the averaged balance loss and the top-8 no-loop twin.
+**Sampled routing** finished at 16:17 and scored 4.176 at 16:20, behind state norm at steps 1,000 and 1,500 as well. Two runs remain in round two: the averaged balance loss and the top-8 no-loop twin.
 
 **Planned order of what remains** (`scripts/whitepaper.sh`; times are the session's estimates at 15:41, before any delay from heat or a suspend):
 
