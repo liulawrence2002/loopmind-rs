@@ -460,8 +460,11 @@ def main() -> None:
         out.append("")
 
     pairs = [("No recurrence, as designed", "wp-noloop", "wp-noloop-s7"),
-             ("Chosen looped model", picked.get("LONG_STAGE", ""), "wp-long-s7"),
-             ("Its no-loop twin", picked.get("LONG_TWIN_STAGE", "wp-long-noloop"), "wp-long-noloop-s7")]
+             ("Chosen looped model", picked.get("LONG_STAGE", ""), "wp-long-s7")]
+    # The 500M baseline's own pair, unless it is the plain no-recurrence model above.
+    baseline = picked.get("LONG_BASELINE_STAGE", "")
+    if baseline and baseline != "wp-noloop":
+        pairs.append(("Single-pass baseline", baseline, "wp-long-noloop-s7"))
     seed_rows = []
     for label, first, second in pairs:
         a, b = held_out(first), held_out(second)
@@ -480,9 +483,9 @@ def main() -> None:
                 "| --- | ---: | ---: | ---: | ---: |"] + seed_rows + [""]
 
     sft = [("Looped model, quick-question mix", "wp-sftq-loop"),
-           ("Its twin, quick-question mix", "wp-sftq-noloop"),
+           ("Single-pass baseline, quick-question mix", "wp-sftq-noloop"),
            ("Looped model, general chat mix", "wp-sft-loop"),
-           ("Its twin, general chat mix", "wp-sft-noloop")]
+           ("Single-pass baseline, general chat mix", "wp-sft-noloop")]
     sft_rows = []
     for label, stage in sft:
         evaluation = read_json(ROOT / "runs" / "eval" / f"{stage}.json")

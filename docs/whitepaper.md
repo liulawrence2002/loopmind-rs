@@ -94,7 +94,7 @@ All four use the same tokenizer, data, optimizer, and schedule. They differ only
 | Deep supervision | top-8, plus a loss on one earlier pass | whether every pass needs its own training signal |
 | Averaged balance loss | top-8, balance penalty averaged over passes | an asymmetry found in review: the penalty was summed over passes, so the looped model carried four times the no-loop model's |
 
-The control and the first top-8 run have a fixed loop count of 4 and state normalization. The control showed that pair to be worse than state normalization alone, so the variants after it start from state normalization with a variable loop count ([Section 4.6](#46-decision-rules)). The two plain recipes keep a fixed count, which they need. All keep the looped core and the mixture of experts. Two models are named in the rest of the paper as "the looped model" and "its twin": the configuration these runs select, and the same model run once.
+The control and the first top-8 run have a fixed loop count of 4 and state normalization. The control showed that pair to be worse than state normalization alone, so the variants after it start from state normalization with a variable loop count ([Section 4.6](#46-decision-rules)). The two plain recipes keep a fixed count, which they need. All keep the looped core and the mixture of experts. Three models are named in the rest of the paper: "the looped model", the configuration these runs select; "its twin", the same model run once; and "the single-pass baseline", whichever of the twin and the plain no-recurrence model has the lower held-out loss at 50M tokens. The 500M comparison is between the looped model and the baseline.
 
 ## 4. Setup
 
@@ -174,11 +174,13 @@ Any pair that matches a question or an answer of the easy-question set is droppe
    - of the two plain recipes, 2 loops are preferred unless 4 are better by `T`.
 
    If the chosen combination was never trained as a whole, it gets one more 50M run and is kept if it is within 0.01 of the best single variant. Otherwise the best single variant is used.
-5. **Long runs.** The chosen model's no-loop twin trains on 500M tokens first, then the looped model.
+5. **Long runs.** The single-pass baseline trains on 500M tokens first, then the looped model. The baseline is the stronger at 50M of two single-pass models: the chosen model's twin, or the plain no-recurrence model.
 
 The base control was added on 2026-11-29, after the first round-two variant (top-8) had finished and before any other had. That variant differed from the best ablation in two settings at once, and the run that would separate them was missing ([Section 5.4](#54-recipe-ablations)). The control changes no rule. If rule 4 ends at the base, the control is the "one more 50M run" of its last clause.
 
 A second control was added the same day, after the soft-routing run: the state-normalized model run once. Until then the best looped model, which has the norm, was being compared with a no-recurrence model that does not. The control changes no rule; it is the chosen model's twin at 50M tokens if rule 4 ends at state normalization alone, and the twin of whatever is chosen is now trained at 50M tokens before the 500M runs start, not after them.
+
+Rule 5 was revised on 2026-11-29, after the twin of the likely choice had been trained, and before any 500M run. It first named the twin as the 500M opponent. The twin of the state-normalized model scored 4.179, worse than the plain no-recurrence model's 4.138, so keeping the rule would have measured the looped model against a handicapped single pass. The revision can only make the comparison harder for the looped model.
 
 What the control decides was written on 2026-11-29 while it was at about step 700 of 1,526, before its held-out loss or its validation curve had been read:
 
@@ -358,7 +360,7 @@ The losses differ by 0.003, so the threshold of [Section 4.6](#46-decision-rules
 ## 6. Limitations
 
 - **Departures from the source designs.** LoopMind as first designed re-injects the input by plain addition with no normalization of the state, where Huginn uses a learned layer and a norm. The state-normalized variant adds the norm and not the learned layer. It keeps 2 of 32 experts active, where MoEUT keeps 12 to 24. It trains with a mean of 4 loops through the last 4, where Huginn used 32 and 8. A negative result here is a result about this configuration, not about recurrent depth in general. The sources' own settings, checked against the papers, are in [the research notes](../supplementary/research/looped-moe-training.md#1-fact-check).
-- **Few seeds.** So far only the no-recurrence model has a second seed, and that gives the run-to-run spread; the chosen looped model and its twin get theirs in [Section 5.7](#57-seed-spread). Every other 50M result is one run. Differences smaller than the spread, often a point or two on these benchmarks, are noise.
+- **Few seeds.** So far only the no-recurrence model has a second seed, and that gives the run-to-run spread; the chosen looped model gets its second in [Section 5.7](#57-seed-spread). Every other 50M result is one run. Differences smaller than the spread, often a point or two on these benchmarks, are noise.
 - **Tokens are fixed, not compute.** Comparisons hold the token count fixed. LoopMind at `r = 4` spends about 2.5 times the training compute per token of the no-recurrence model, which is why the unshared model, matched on compute, is included.
 - **The mixture of experts is not isolated.** Every model here has the same 32 experts in its core, so the paper compares looping with not looping, and never experts with no experts. Experts hold 6.3M of the 9.9M parameters. A core with an ordinary feed-forward block of the same size was not trained, and neither was one with the same active width and no routing. Two results bear on it only indirectly: routing eight experts per token instead of two changed nothing, and replacing the hard cut with a soft mixture of all 32 made the loss worse.
 - **Near-chance tasks.** After 50M tokens, seven of the eight benchmarks are at or near chance, so the 50M comparisons rest on held-out loss and BLiMP. Lower loss does not by itself show better answers.
