@@ -60,7 +60,7 @@ The prelude maps the embedded tokens to a state `e`. The core then runs `r` time
 | LoopMind (mean 8) | 9.91M | 2.38M | 2 + 2r | Poisson(8), 1–32 |
 | No recurrence | 9.91M | 2.38M | 4 | 1 |
 | Unshared, 10 layers | 30.0M | 4.79M | 10 | 1 |
-| Single-pass baseline at equal time | 9.91M | 2.38M | 4 | 1, for about 2.8 times the steps |
+| Single-pass baseline at equal time | 9.91M | 2.38M | 4 | 1, for as many steps as fit in the looped model's training time |
 
 - **No recurrence** has LoopMind's exact layers and is trained with `r = 1`. It isolates what looping adds at fixed parameters.
 - **Unshared** gives each of the 10 layer passes its own weights: 8 distinct core layers, run once. It matches LoopMind's compute at `r = 4` with three times the parameters. It is the usual way to spend the same compute.
