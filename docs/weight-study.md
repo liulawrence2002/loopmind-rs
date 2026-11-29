@@ -341,6 +341,23 @@ This may bear on the main comparison in the [whitepaper](whitepaper.md), where t
 
 Two models trained separately agreeing this closely makes those findings much more likely to be properties of the architecture and size, not accidents of one run.
 
+**A third model agrees.** The looped model with a normalized state (55.8% of the 670 items right, held-out loss 4.158 on this slice) went through the same perturbations:
+
+| Change | Rise in held-out loss | Same token, standard sampler | Same token, noise sampler | Routing decisions changed |
+| --- | ---: | ---: | ---: | ---: |
+| Keep 12 mantissa bits | 0.000 | 97% | 100% | 0.0% |
+| Keep 8 mantissa bits | 0.000 | 86% | 99% | 0.4% |
+| 8-bit weights | -0.001 | 76% | 97% | 2.2% |
+| Zero the smallest 10% | 0.002 | 64% | 93% | 7.0% |
+| Zero a random 10% | 0.793 | 23% | 49% | 45.8% |
+| 4-bit weights | 0.175 | 40% | 67% | 21.1% |
+| Signs only | 3.379 | 1% | 11% | 63.9% |
+| Flip the top exponent bit in ~10 weights | 1.236 | 25% | 52% | 15.7% |
+
+- Every row is within a few points of the two earlier models. The only visible difference is that zeroing the smallest 10% of weights costs 0.002 here against 0.008.
+- This report also counts routing decisions, which the earlier two did not. **Changes that leave the loss alone still move the routing.** 8-bit weights change 2.2% of all expert choices and zeroing the smallest 10% changes 7.0%, with no loss to show for it. So a routing flip is usually harmless on its own: many expert pairs are near substitutes for a given token. That fits Section 2, where a flip makes the gradient's prediction wrong without necessarily making the model worse.
+- The standard sampler diverges under changes the routing barely notices: 86% same-token agreement at 0.4% of routing decisions changed. Its sensitivity comes from the sampler, not from routing.
+
 ## What this suggests for alignment tuning
 
 These are working conclusions from two weak models. Each needs to be re-tested on the 500M-token models. A review of published methods for changing model behavior, and which can be built with the tools here, is in [the alignment research notes](../supplementary/research/alignment-algorithms.md).
