@@ -92,7 +92,9 @@ pub struct LoopMindConfig {
     pub expert_intermediate_size: usize,
     /// Experts selected per token per core layer (top-k).
     pub experts_per_token: usize,
-    /// Routers run again on every loop pass. This adds no parameters.
+    /// Routers run again on every loop pass. This adds no parameters. The forward pass
+    /// always re-routes; this flag records the design and is not read, so setting it to
+    /// false changes nothing.
     pub reroute_every_pass: bool,
     /// Mean of the per-sequence training loop count.
     pub loop_count_mean: f64,
