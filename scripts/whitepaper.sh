@@ -523,16 +523,24 @@ for step in 1500 3000 4500 6000 7500 9000 10500 12000 13500 15000; do
 done
 report
 
-# 6. SFT both 500M models on FABLE + smol-smoltalk, then the held-out eval and benchmarks.
-train wp-sft-loop sft configs/whitepaper/sft-500m-loop.toml runs/wp-sft-loop
-evaluate wp-sft-loop runs/wp-sft-loop 1,2,4,8
-bench wp-sft-loop runs/wp-sft-loop "$DEEP"
-bench quick-wp-sft-loop runs/wp-sft-loop "$DEEP" --bench-dir "$QUICK"
-train wp-sft-noloop sft configs/whitepaper/sft-500m-noloop.toml runs/wp-sft-noloop
-evaluate wp-sft-noloop runs/wp-sft-noloop 1
-bench wp-sft-noloop runs/wp-sft-noloop 1
-bench quick-wp-sft-noloop runs/wp-sft-noloop 1 --bench-dir "$QUICK"
-report
+# 6. SFT both 500M models, on two mixes. First the quick-question mix (short pairs from
+# text the model read in pretraining, short chat answers, every row weighted equally),
+# then the general chat mix (FABLE + smol-smoltalk). Each gets the held-out eval and the
+# benchmarks; the easy questions are also scored in chat format, with the model's own
+# greedy answers.
+sft_stage() {
+  local stage=$1 config=$2 run=$3 loops=$4
+  train "$stage" sft "$config" "$run"
+  evaluate "$stage" "$run" "${loops%%,16*}"
+  bench "$stage" "$run" "$loops"
+  bench "quick-$stage" "$run" "$loops" --bench-dir "$QUICK"
+  bench "quick-chat-$stage" "$run" "$loops" --bench-dir "$QUICK" --format chat --generate 32
+  report
+}
+sft_stage wp-sftq-loop configs/whitepaper/sft-500m-loop-quick.toml runs/wp-sft-loop-quick "$DEEP"
+sft_stage wp-sftq-noloop configs/whitepaper/sft-500m-noloop-quick.toml runs/wp-sft-noloop-quick 1
+sft_stage wp-sft-loop configs/whitepaper/sft-500m-loop.toml runs/wp-sft-loop "$DEEP"
+sft_stage wp-sft-noloop configs/whitepaper/sft-500m-noloop.toml runs/wp-sft-noloop 1
 
 # 7. Run-to-run spread of the chosen pair at 50M tokens: a second seed of the looped
 # model, and both seeds of its no-loop twin. $LONG_STAGE is the looped model at seed 42.
