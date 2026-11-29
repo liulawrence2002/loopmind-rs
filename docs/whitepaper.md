@@ -15,7 +15,7 @@ The comparison runs train on 50M tokens; the main runs train on 500M. Models are
 
 Results so far, at 50M tokens and one training run per model unless noted:
 - **As first designed, looping loses.** The looped model reaches a held-out loss of 4.200; the same parameters run once reach 4.138.
-- **One change turns that around.** Normalizing the state after the input is added back, at a cost of 256 parameters, gives 4.089. That is 0.049 better than no recurrence, where two seeds of the no-recurrence model differ by 0.003.
+- **One change turns that around.** Normalizing the state after the input is added back, at a cost of 256 parameters, gives 4.089. That is 0.049 better than the no-recurrence model, where two seeds of that model differ by 0.003. The no-recurrence model here does not have the norm; the run that gives it the norm is **[pending]**, and the claim is not safe until it is in.
 - **Distinct layers still win at equal compute.** An unshared model with the same compute and three times the parameters reaches 3.991.
 - **Looping more than in training does not help.** Loss is lowest at the training mean and rises slowly past it; with the normalized state it is 0.073 above its best at eight times the training mean.
 - **Two further changes did not help the normalized model.** A fixed loop count made it worse (4.205), and eight active experts instead of two made no difference (4.090).
@@ -83,6 +83,7 @@ All four use the same tokenizer, data, optimizer, and schedule. They differ only
 | Variant | Change | Tests |
 | --- | --- | --- |
 | Base (control) | none: the carried-forward ablations together | what the other variants are measured against |
+| State norm, no loop | the state-normalized model run once | whether the norm, and not the loop, is what helped |
 | Top-8 | 8 of 32 experts active per token, not 2 | whether the core's active path is too narrow |
 | Top-8, retested | the same on the base without the fixed loop count | width on the base the later variants use |
 | Top-8, no loop | the same model run once | what the loop adds at that width |
@@ -177,6 +178,8 @@ Any pair that matches a question or an answer of the easy-question set is droppe
 
 The base control was added on 2026-11-29, after the first round-two variant (top-8) had finished and before any other had. That variant differed from the best ablation in two settings at once, and the run that would separate them was missing ([Section 5.4](#54-recipe-ablations)). The control changes no rule. If rule 4 ends at the base, the control is the "one more 50M run" of its last clause.
 
+A second control was added the same day, after the soft-routing run: the state-normalized model run once. Until then the best looped model, which has the norm, was being compared with a no-recurrence model that does not. The control changes no rule; it is the chosen model's twin at 50M tokens if rule 4 ends at state normalization alone, and the twin of whatever is chosen is now trained at 50M tokens before the 500M runs start, not after them.
+
 What the control decides was written on 2026-11-29 while it was at about step 700 of 1,526, before its held-out loss or its validation curve had been read:
 
 - **Fixed loops.** If the control is more than 0.01 worse than state normalization alone, the variants not yet trained drop the fixed loop count and train with a variable one. The two plain recipes keep theirs, since they depend on it. Otherwise the fixed count stays. The 0.01 is the tolerance rule 4 already gives a combination.
@@ -268,7 +271,7 @@ Held-out loss at 50M tokens on the full validation split.
 - **A fixed loop count buys accuracy at that count and loses the dial.** It is 0.035 better at `r = 4` and far worse everywhere else (4.869 at `r = 1`).
 - **Backpropagating through every pass changed nothing** at a mean of 4 loops. Truncation to the last 4 passes is not what held the model back.
 - **Fewer loops in training gave about the same best loss** (4.188 at `r = 2`), at a little over half the training time, and a model that degrades faster when looped more.
-- These are single seeds of each looped variant. Two seeds of the no-recurrence model differ by 0.003 ([Section 5.7](#57-seed-spread)), so the 0.049 lead of the normalized looped model over it is well outside that spread.
+- These are single seeds of each looped variant. Two seeds of the no-recurrence model differ by 0.003 ([Section 5.7](#57-seed-spread)), so the 0.049 lead of the normalized looped model over it is well outside that spread. The no-recurrence model in this table has no state norm, though. The fair comparison gives it one, and that run is in round two below.
 
 Under rule 3, round two started with both a fixed loop count of 4 and state normalization in every variant. Those two had been trained apart, never together. Round two tested the combination and it failed, as the next table shows.
 
