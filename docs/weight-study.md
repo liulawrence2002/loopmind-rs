@@ -16,7 +16,7 @@ The study builds tools for all four and runs them on LoopMind checkpoints. It ru
 For the first model studied (the 10M-parameter no-loop comparison model after 50M tokens):
 
 - **Expert routing makes the model discontinuous in its weights.** The router's choice of 2 experts out of 32 is a hard decision. When a weight change leaves every routing decision alone, a gradient predicts the effect on each answer almost perfectly. When a routing decision flips, the prediction is off by 100 to 300 times as much. A 1% change to the first layer flips at least one routing decision in every item tested.
-- **So where you edit matters.** Weights after the last router can be edited predictably. Weights before it cannot.
+- **So where you edit decides how predictable the edit is.** Weights after the last router can be edited with exact foresight. Weights before it cannot. With small enough steps the damage is the same either way; and the routers themselves should not be steered by gradient at all.
 - **The same random seed does not give the same text after a tiny weight change.** Rounding the weights to 8 bits moves the model's next-token probabilities by 1.7%, but the standard sampler then picks a different token 25% of the time. A different sampling method agrees 98% of the time.
 - **Precision is cheap; signs and exponents are not.** Half of each weight's mantissa bits can be dropped with no measurable effect. Keeping only the signs destroys the model. One flipped exponent bit in about ten weights does serious damage.
 - **Small weights matter little, but not nothing.** The smallest 10% of weights can be zeroed almost for free. Zeroing a random 10% is ruinous.
@@ -249,7 +249,47 @@ The starter algorithms in [`supplementary/lab`](../supplementary/lab/README.md),
 - **An edit survives 8-bit weights.** Snapping to the grid after every step changes 1.8% of routing decisions and costs almost nothing extra.
 - These are first versions with default settings, one run each. The ordering on damage is the finding; the unseen-item column cannot rank them.
 
-**Where this leaves the comparison.** Confining edits to weights after the last router is the one choice here with a clear advantage: it is predictable, and it reaches the same result with less collateral damage. It still does not make an edit *generalize* better. A run with every method given the same predicted gain per round is queued.
+### Fourth run: every method pushing equally hard
+
+This is the fair version of the first comparison. Each round, every method takes the step its gradient predicts will raise the edited items' average margin by 0.5, so the methods differ only in *which* weights they move. A fifth method is added: the routers alone.
+
+| Weights edited | Edited items right | Unseen items | Rise in held-out loss | Size of the weight change | Routing decisions changed | Measured ÷ predicted gain, per round |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| *Unedited* | 56.4% | 52.9% | – | – | – | – |
+| All weights | 100% | 63.2% | 0.015 | 0.12% | 11.3% | 0.91 to 1.05 |
+| Top 1% by gradient | 100% | 63.2% | 0.022 | 0.15% | 13.9% | 0.83 to 1.06 |
+| A random 1% | 99.4% | 65.8% | 0.035 | 1.26% | 14.6% | 0.83 to 1.05 |
+| Only after the last router | 100% | 63.2% | 0.015 | 0.46% | 0.0% | 0.99 to 1.02 |
+| Routers only | 73.9% | 59.4% | 0.040 | 0.85% | 32.7% | −0.12 to 0.68 |
+
+- **At equal force, editing all the weights is as gentle as editing after the router.** Both cost 0.015 in held-out loss. The earlier runs' "less than half the damage" for after-router edits was mostly the step-size flaw, as suspected. That conclusion is withdrawn.
+- **What remains true is predictability.** After the last router, measured gain is within 2% of predicted in every round, with no routing change. Across all weights it is within about 10%, with one routing decision in nine changed. With steps this small, most routing changes are harmless.
+- **Editing everything needs the smallest change.** The full gradient reaches the goal moving the weights by 0.12% of their size. Confining the edit costs more movement for the same effect: four times as much after the router, ten times for a random 1%.
+- **A random subset is the worst broad choice** at equal force: more than twice the damage of the full gradient.
+- **The routers are the one place the gradient fails outright.** It got between none and two-thirds of the gain it predicted, went backwards once, changed a third of all routing decisions, did the most damage, and still fixed far fewer items. That is the gradient steering the one component whose effect it cannot see. Evolution on the same 16,384 weights did the opposite: gains the gradient did not predict, and no damage ([es-notes.md](es-notes.md)).
+
+### The looped model
+
+The second run's settings (equal step size, 0.1%) on the looped model at 4 loops. Here "after the last router" is the coda alone, 8% of the weights.
+
+| Weights edited | Edited items right | Unseen items | Rise in held-out loss | Routing decisions changed | Measured ÷ predicted gain |
+| --- | ---: | ---: | ---: | ---: | --- |
+| *Unedited* | 52.1% | 56.8% | – | – | – |
+| All weights | 100% | 73.5% | 0.035 | 23.6% | 0.29 to 0.74 |
+| Top 1% by gradient | 98.2% | 69.7% | 0.049 | 25.8% | 0.30 to 0.74 |
+| A random 1% | 80.6% | 62.6% | 0.007 | 11.4% | 0.68 to 1.20 |
+| Coda only | 87.3% | 61.3% | 0.006 | 0.0% | 1.01 in every round |
+| Routers only | 77.6% | 58.7% | 0.009 | 24.6% | 0.89 to 2.37 |
+
+The same picture as the no-loop model at the same step size: coda edits track the prediction exactly, edits across all weights get a third to three-quarters of it. The coda alone is too small to fix everything in six rounds (87%). This run has the equal-step flaw too; the equal-force version for the looped model is running.
+
+**Where this leaves the comparison.**
+
+1. **Predictability is about routing.** Edits that cannot change a routing decision do exactly what the gradient says. This held in every run on both models.
+2. **Damage is about force, not location.** Given the same predicted gain, the full gradient and the after-router gradient cost the same. Small steps make routing changes mostly harmless.
+3. **Do not steer the routers by gradient.**
+4. **No method generalizes better than another** on the evidence so far: unseen items improve by 6 to 17 points for all of them, and with about 155 items the differences are noise.
+5. **Anchoring reduces damage** at a given result (third run), and is the one refinement that clearly helped.
 
 ## 6. The looped model
 
@@ -292,7 +332,7 @@ Two models trained separately agreeing this closely makes those findings much mo
 
 These are working conclusions from two weak models. Each needs to be re-tested on the 500M-token models. A review of published methods for changing model behavior, and which can be built with the tools here, is in [the alignment research notes](../supplementary/research/alignment-algorithms.md).
 
-1. **Know where the routers are.** In a mixture-of-experts model, edits downstream of the last routing decision behave as predicted. Edits upstream do not. If a behavior can be changed downstream, change it there.
+1. **Know where the routers are.** In a mixture-of-experts model, edits downstream of the last routing decision behave exactly as predicted. Edits upstream are predictable only for small steps, and edits to the routers themselves are not predictable at all. Use small steps, and leave the routers to a method that scores the model as it runs.
 2. **Check predictions, don't trust them.** For every edit, compare the measured change with the gradient's forecast. A large gap means the edit did something the method did not intend. The tools here report that gap on every round.
 3. **Measure three things beyond the target:** unseen examples of the same behavior (did it generalize, or memorize?), unrelated behaviors, and general loss.
 4. **Never judge an edit by re-sampling with the same seed.** Compare distributions, or use shared-noise sampling.
@@ -322,7 +362,7 @@ The code is in [`crates/loopmind-train/src/study.rs`](../crates/loopmind-train/s
 
 ## Next iterations
 
-1. Repeat the four-way edit comparison with every method given the same predicted gain per round, and at a smaller step.
+1. Finish the equal-force edit comparison on the looped model.
 2. Run the edit comparison on the looped model, where only the coda is safe to edit.
 3. Test whether the instability is the routing: edit with the routing frozen to the unedited model's choices and see if the predictions hold. Separately, edit without gradients at all: [es-notes.md](es-notes.md) describes evolution strategies and a first run, including edits to the routers alone.
 4. Repeat on the 500M-token models, where far more answers are confidently right.
