@@ -248,7 +248,7 @@ Held-out loss at 50M tokens on the full validation split.
 
 Under rule 3, round two started with both a fixed loop count of 4 and state normalization in every variant. Those two had been trained apart, never together. Round two tested the combination and it failed, as the next table shows.
 
-**Round two, in progress.** One run each, 50M tokens. The first two rows carry a fixed loop count of 4 and state normalization; the ablation rows are repeated for comparison.
+**Round two, in progress.** One run each, 50M tokens. The first two rows are ablations, repeated for comparison.
 
 | Variant | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | BLiMP at r = 4 | Easy questions at r = 4 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -256,12 +256,14 @@ Under rule 3, round two started with both a fixed loop count of 4 and state norm
 | Fixed loops alone | 4.869 | 4.329 | **4.165** | 4.253 | 4.423 | 57.4% | |
 | Control: fixed loops and state normalization | 4.563 | 4.331 | **4.205** | 4.305 | 4.494 | 55.6% | 32.8% |
 | Top-8, fixed loops, state normalization | 4.491 | 4.264 | **4.141** | 4.245 | 4.478 | 58.3% | 35.0% |
+| Top-8, state normalization (variable loops) | 4.208 | 4.129 | **4.090** | 4.104 | 4.144 | 58.9% | 33.0% |
 
 - **The two ablations that each helped do not combine.** Alone, a fixed loop count improved the best loss by 0.035 and state normalization by 0.111. Together they reach 4.205, no better than the original design (4.200) and 0.116 worse than state normalization alone. The control trailed state normalization alone at step 1,000 (4.378 against 4.292) and at step 1,500 (4.211 against 4.111), so this is not a late accident. These are single runs; the gap is about 40 times the seed gap of the no-recurrence model.
 - **We do not know why.** One reading: a variable loop count makes every pass produce a state the coda can read, and normalization makes those states comparable in scale, so the two work together; a fixed count removes the first half. The loop curves fit that reading. With a variable loop count, loss at `r = 1` is 0.12 to 0.13 above the best, normalized or not; with a fixed count it is 0.358 above with normalization and 0.704 without. Nothing here tests it.
 - **Fixed loops are dropped.** Rule 3 kept them because they let several sequences share a forward pass. Measured, two sequences per pass trained at 9,690 tokens per second against 11,326 for one, and four did not fit in memory. With no speed to gain and 0.116 lost beside state normalization, the remaining variants train with a variable loop count ([Section 4.6](#46-decision-rules)).
-- **Eight active experts helped on the fixed-loop base** by 0.064 (4.141 against 4.205), and still ended 0.052 behind state normalization alone. Whether they help on the base now in use is the next run.
-- BLiMP ranges from 55.6% to 58.3% across these four and the easy-question scores differ by two points on 400 items. Neither separates the models; two seeds of one model differ by 1.1 BLiMP points.
+- **Eight active experts helped on the fixed-loop base** by 0.064 (4.141 against 4.205), and still ended 0.052 behind state normalization alone.
+- **On the base now in use, width makes no difference.** With state normalization and a variable loop count, eight active experts reach 4.090 and two reach 4.089, and the two loop curves agree to within 0.01 at every `r`. Rule 4 takes eight only if the loss is lower, so the later variants and the paper's active-parameter count stay at two. Routing four times as many experts per token bought nothing here; the 0.064 it bought on the fixed-loop base looks like a repair of that base, not a general gain.
+- BLiMP ranges from 55.6% to 58.9% across these runs and the easy-question scores differ by two points on 400 items. Neither separates the models; two seeds of one model differ by 1.1 BLiMP points.
 
 The plain-addition re-injection was this project's own simplification of the design it follows ([architecture.md, Decision 3](architecture.md#decision-3-add-the-input-back-in-on-every-pass)). The result says that simplification was the largest single cause of the looped model's deficit.
 
