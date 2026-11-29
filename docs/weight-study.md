@@ -341,6 +341,25 @@ The same attribution and perturbation runs on `runs/wp-loop4`, LoopMind at 4 loo
 
 **State normalization does not cure it.** The looped model with a normalized state ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)) trains to a much better loss, so it was put through the same attribution. A 1% change to any part before the coda still reroutes 90 to 100% of items. What changed is the size of the surprise: when routing flips, the gap between predicted and measured change is about a quarter smaller in every part (0.22 against 0.29 for the prelude's feed-forward, 0.10 against 0.13 for the last core layer's experts). The coda also carries more of the answer, 13% of importance against 7.5%. So normalization makes routing flips somewhat less costly without making them rarer.
 
+**The exact twin confirms that the loop causes the rerouting.** The state-normalized model trained to run once has the same layers and the same norm, and differs only in looping. Its attribution, at one pass, against the looped model's at four:
+
+| Part shrunk by 1% | Items rerouted: same model run once | looped, 4 passes |
+| --- | ---: | ---: |
+| Prelude: feed-forward | 81% | 99% |
+| Prelude: attention | 83% | 99.7% |
+| Core layer 1: experts | 43% | 95% |
+| Core layer 2: experts | **0%** | **90%** |
+| Core layer 1: attention | 67% | 98% |
+| Core layer 2: attention | 42% | 98% |
+| Core layer 1: router | 4% | 21% |
+| Core layer 2: router | 0% | 15% |
+| Coda: feed-forward and attention | 0% | 0% |
+
+- Run once, the last core layer's experts sit after the last routing decision, so a change there reroutes nothing, as in the plain no-loop model. Looped, the same weights feed the next pass's routers and reroute 90% of items.
+- Run once, every part where routing never changes has a gradient prediction that fits each item exactly (fit 1.00). That holds for the coda in both models.
+- When routing does flip, the gap between predicted and measured change is about the same in the two models (0.25 against 0.22 for the prelude's feed-forward). What the loop adds is how often it flips, not how much each flip costs.
+- The two spread their importance across the model almost identically: the prelude 37% run once against 35% looped, the core's experts 26% against 28%, the coda 13% against 13%. Looping changes how fragile the routing is, not where the answer is carried.
+
 This may bear on the main comparison in the [whitepaper](whitepaper.md), where the looped model trains to a worse loss than the same model run once. Training is also a sequence of small gradient-guided edits. If each one reroutes tokens in ways the gradient cannot see, and a loop multiplies the routing decisions, the looped model is training on a rougher surface. That is a hypothesis this study suggests, not something it has shown.
 
 **A first test went against it.** Round two of the whitepaper trained the state-normalized looped model with soft routing, where every expert is weighted by its router probability and nothing flips. It reached a held-out loss of 4.139 against 4.089 with hard top-2 routing ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)). A smooth surface did not train better. Sampled routing, which keeps the hard cut and adds noise to the router in training, was the other test. It reached 4.176, worse than soft routing. Neither way of smoothing the routing helped training at this scale.
