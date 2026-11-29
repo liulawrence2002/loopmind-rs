@@ -73,3 +73,58 @@ loopmind bench --checkpoint runs/wp-noloop --bench-dir data/bench-quick --loops 
 
 The report gives `acc` (highest summed log-probability) and `acc_norm` (the same divided by the
 choice's length in bytes). The choices are near-equal in length, so the two should be close.
+
+## Scoring a fine-tuned model
+
+A model fine-tuned on chat data expects the chat template, not `Question: ...\nAnswer:`, so the
+plain format understates it. Add `--format chat`, and `--generate 32` to also score the answers
+the model writes itself:
+
+```bash
+loopmind bench --checkpoint runs/sft --bench-dir data/bench-quick --loops 4 \
+  --format chat --generate 32 --out runs/bench/quick-sft-chat.json
+```
+
+With `--format chat` the question becomes one user turn, without `Question: ` and `\nAnswer:`,
+and each choice is scored as the assistant's text, without its leading space:
+
+```text
+<|bos|><|im_start|><|user|>
+What is the capital of France?<|im_end|>
+<|im_start|><|assistant|>
+Paris
+```
+
+`acc` and `acc_norm` are computed as before, over the choice's tokens only, and chance is still
+25%. `--format plain` is the default and is the right format for a pretrained model.
+
+`acc` shows which of four short answers the model finds most likely. It does not show what the
+model says when asked. With `--generate N` the model also answers each question: greedy
+decoding with a repetition penalty of 1.1, for at most N new tokens. In chat format the answer
+ends early at `<|im_end|>` or `<|eos|>`, as in `loopmind chat`. In plain format it ends early at
+a newline or `<|eos|>`. For each loop count the report then adds:
+
+| Number | Meaning |
+| --- | --- |
+| `said` | The share of answers that contain the correct choice's text, with no other choice's text before it |
+| `stopped` | The share of answers that ended on a stop token before N tokens. The rest were cut off at N |
+| `repeated` | The share of answers in which some run of four tokens occurs twice, a sign that the model is looping |
+| `mean_tokens` | The mean length of an answer in tokens |
+
+`said` is a text match, not a judgment:
+
+- It ignores case and matches whole words, so `cat` is not found in `cats`. A choice that is a
+  number must stand as a whole number: `15` is found in `= 15` and in `15.`, and not in `150` or
+  `1.15`.
+- It does not know that `seven` means `7`.
+- "Not Rome but Paris" counts as wrong, because a wrong choice comes first.
+- An answer that repeats the question can name a wrong choice by doing so. Three items have a
+  wrong choice in the question ("Which season comes after winter?").
+- It has no chance level. A model that never names a choice scores 0, so do not compare `said`
+  with 25%.
+
+The JSON report keeps up to 20 answers for each task and loop count, spread evenly over the
+items, in `tasks.<task>.r<N>.generated.samples`. Each has the question, the correct choice, the
+answer, and a verdict: `correct`, `wrong` (another choice came first), or `neither` (no choice
+was named). Read them before you trust the number. The Markdown report puts these numbers in a
+second table.

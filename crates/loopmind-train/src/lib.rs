@@ -16,8 +16,10 @@ mod sft;
 pub mod study;
 
 pub use bench::{
-    bench, bench_markdown, choice_rows, headline_metric, read_task, summarize, BenchItem,
-    BenchOptions, BenchReport, TaskScore,
+    bench, bench_markdown, chat_choice, chat_user_message, choice_rows, choice_rows_in,
+    has_repeated_ngram, headline_metric, read_task, said_verdict, summarize, summarize_generated,
+    BenchFormat, BenchItem, BenchOptions, BenchReport, GeneratedSample, GeneratedScore,
+    SaidVerdict, TaskScore,
 };
 pub use config::{DpoConfig, PretrainConfig, SftConfig};
 pub use dpo::{dpo, make_pairs, read_pairs, PairOptions, PairReport, PreferencePair};
