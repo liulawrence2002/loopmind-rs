@@ -1380,16 +1380,44 @@ pub enum EditScope {
     /// Only weights after the last routing decision: the coda, and the last core layer's
     /// experts when the model runs one pass. No edit here can change the routing.
     AfterRouting,
+    /// Only the routers' weights, which decide each token's experts.
+    Routers,
 }
 
 impl EditScope {
-    pub fn all() -> [Self; 4] {
+    pub fn all() -> [Self; 5] {
         [
             Self::Dense,
             Self::TopGradient,
             Self::Random,
             Self::AfterRouting,
+            Self::Routers,
         ]
+    }
+
+    /// The scopes an evolution-strategies run covers. The two that pick weights by
+    /// gradient size or at random are specific to gradient edits.
+    pub fn evolved() -> [Self; 3] {
+        [Self::Dense, Self::AfterRouting, Self::Routers]
+    }
+
+    /// Whether this scope may change `tensor`. `TopGradient` and `Random` choose single
+    /// weights, so they answer for the matrices as a whole.
+    fn covers(self, tensor: &NamedTensor, last_core: usize, loops: usize) -> bool {
+        if !is_matrix(tensor) {
+            return false;
+        }
+        match self {
+            Self::Dense | Self::TopGradient | Self::Random => true,
+            Self::AfterRouting => {
+                tensor.name.starts_with("coda.")
+                    || (loops == 1
+                        && tensor
+                            .name
+                            .starts_with(&format!("core.{last_core}.moe.experts.")))
+            }
+            Self::Routers => tensor.name.contains(".moe.router."),
+        }
     }
 
     pub fn label(self) -> &'static str {
@@ -1398,6 +1426,7 @@ impl EditScope {
             Self::TopGradient => "top 1% by gradient",
             Self::Random => "random 1%",
             Self::AfterRouting => "after the last router only",
+            Self::Routers => "routers only",
         }
     }
 
@@ -1441,19 +1470,168 @@ impl EditScope {
                     }
                 }
             }
-            Self::AfterRouting => {
-                let last_experts = format!("core.{last_core}.moe.experts.");
+            Self::AfterRouting | Self::Routers => {
                 for grad in grads.iter_mut() {
-                    let allowed = is_matrix(grad)
-                        && (grad.name.starts_with("coda.")
-                            || (loops == 1 && grad.name.starts_with(&last_experts)));
-                    if !allowed {
+                    if !self.covers(grad, last_core, loops) {
                         grad.values.iter_mut().for_each(|value| *value = 0.0);
                     }
                 }
             }
         }
     }
+}
+
+/// Evolution strategies with low-rank perturbations, after EGGROLL (Sarkar et al., 2025).
+///
+/// Each member perturbs every weight matrix in scope by `sigma * rms(W) * A Bᵀ / sqrt(rank)`,
+/// with `A` and `B` standard normal, and is scored together with its mirror image
+/// (the same perturbation subtracted). The update is the sum of the perturbations weighted
+/// by their score differences. Nothing is differentiated, so routing decisions count.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct EsOptions {
+    /// Mirrored pairs per round. The population is twice this.
+    pub pairs: usize,
+    /// Perturbation size, as a fraction of each matrix's root-mean-square weight.
+    pub sigma: f64,
+    pub rank: usize,
+}
+
+/// Standard normal draws from a seed, by Box-Muller on a SplitMix64 stream.
+struct Normals {
+    state: u64,
+    spare: Option<f32>,
+}
+
+impl Normals {
+    fn new(seed: u64) -> Self {
+        Self {
+            state: mix(seed),
+            spare: None,
+        }
+    }
+
+    fn unit(&mut self) -> f64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        ((mix(self.state) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    }
+
+    fn next(&mut self) -> f32 {
+        if let Some(value) = self.spare.take() {
+            return value;
+        }
+        let radius = (-2.0 * self.unit().ln()).sqrt();
+        let angle = std::f64::consts::TAU * self.unit();
+        self.spare = Some((radius * angle.sin()) as f32);
+        (radius * angle.cos()) as f32
+    }
+}
+
+/// `A Bᵀ / sqrt(rank)` for a `[rows, cols]` matrix, row-major. Every entry has variance 1.
+fn low_rank_noise(seed: u64, rows: usize, cols: usize, rank: usize) -> Vec<f32> {
+    let rank = rank.max(1);
+    let mut normals = Normals::new(seed);
+    let a: Vec<f32> = (0..rows * rank).map(|_| normals.next()).collect();
+    let b: Vec<f32> = (0..cols * rank).map(|_| normals.next()).collect();
+    let scale = 1.0 / (rank as f32).sqrt();
+    let mut out = vec![0.0f32; rows * cols];
+    for row in 0..rows {
+        let left = &a[row * rank..(row + 1) * rank];
+        for col in 0..cols {
+            let right = &b[col * rank..(col + 1) * rank];
+            let sum: f32 = left.iter().zip(right).map(|(x, y)| x * y).sum();
+            out[row * cols + col] = sum * scale;
+        }
+    }
+    out
+}
+
+fn rms(values: &[f32]) -> f32 {
+    (values.iter().map(|value| value * value).sum::<f32>() / values.len().max(1) as f32).sqrt()
+}
+
+/// The evolution-strategies update direction for `scope` at the engine's current weights.
+///
+/// Fitness is the mean of `-softplus(-margin)` over `tuned`, the same objective the
+/// gradient edits climb. Returns the direction, zero outside the scope, and the tuned
+/// items' margins before the round. The engine is left at `current`.
+#[allow(clippy::too_many_arguments)]
+fn evolved_direction(
+    engine: &mut PretrainEngine,
+    current: &[NamedTensor],
+    tuned: &[Contrast],
+    scope: EditScope,
+    es: &EsOptions,
+    seed: u64,
+    last_core: usize,
+    loops: usize,
+    pad: u16,
+) -> Result<(Vec<NamedTensor>, Vec<f32>), TrainError> {
+    let before = margins(engine, tuned, loops, pad)?;
+    let in_scope: Vec<usize> = (0..current.len())
+        .filter(|index| scope.covers(&current[*index], last_core, loops))
+        .collect();
+    let sizes: Vec<f32> = in_scope
+        .iter()
+        .map(|index| es.sigma as f32 * rms(&current[*index].values))
+        .collect();
+    let noise = |pair: usize, slot: usize| -> Vec<f32> {
+        let tensor = &current[in_scope[slot]];
+        let rows = tensor.shape[0];
+        let cols = tensor.values.len() / rows.max(1);
+        low_rank_noise(
+            mix(seed ^ mix(pair as u64 + 1)).wrapping_add(slot as u64),
+            rows,
+            cols,
+            es.rank,
+        )
+    };
+    let fitness = |values: &[f32]| -> f64 {
+        values
+            .iter()
+            .map(|margin| -f64::from((-margin).exp().ln_1p()))
+            .sum::<f64>()
+            / values.len().max(1) as f64
+    };
+    let mut differences = Vec::with_capacity(es.pairs);
+    for pair in 0..es.pairs {
+        let (mut plus, mut minus) = (current.to_vec(), current.to_vec());
+        for (slot, index) in in_scope.iter().enumerate() {
+            let perturbation = noise(pair, slot);
+            let size = sizes[slot];
+            for (position, delta) in perturbation.iter().enumerate() {
+                plus[*index].values[position] += size * delta;
+                minus[*index].values[position] -= size * delta;
+            }
+        }
+        engine.import_weights(&plus)?;
+        let up = fitness(&margins(engine, tuned, loops, pad)?);
+        engine.import_weights(&minus)?;
+        let down = fitness(&margins(engine, tuned, loops, pad)?);
+        differences.push(up - down);
+    }
+    engine.import_weights(current)?;
+    let spread = (differences.iter().map(|d| d * d).sum::<f64>() / differences.len().max(1) as f64)
+        .sqrt()
+        .max(f64::MIN_POSITIVE);
+    let mut direction: Vec<NamedTensor> = current
+        .iter()
+        .map(|tensor| NamedTensor {
+            name: tensor.name.clone(),
+            shape: tensor.shape.clone(),
+            values: vec![0.0; tensor.values.len()],
+        })
+        .collect();
+    for (pair, difference) in differences.iter().enumerate() {
+        let weight = (difference / spread) as f32;
+        for (slot, index) in in_scope.iter().enumerate() {
+            let perturbation = noise(pair, slot);
+            let size = sizes[slot] * weight;
+            for (into, delta) in direction[*index].values.iter_mut().zip(&perturbation) {
+                *into += size * delta;
+            }
+        }
+    }
+    Ok((direction, before))
 }
 
 #[derive(Debug, Clone)]
@@ -1469,6 +1647,8 @@ pub struct TuneOptions {
     /// the tuned items' mean margin by this much, so every scope pushes equally hard.
     /// `step` then caps the change per round.
     pub target_gain: f64,
+    /// Find each round's direction by evolution strategies instead of the gradient.
+    pub es: Option<EsOptions>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1493,11 +1673,18 @@ pub struct TuneRound {
     /// Gain in the tuned items' mean margin this round: predicted by the gradient, and measured.
     pub predicted_gain: f64,
     pub measured_gain: f64,
+    /// For an evolution-strategies round: the cosine between its direction and the
+    /// gradient direction for the same scope.
+    #[serde(default)]
+    pub gradient_cosine: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TuneRun {
     pub scope: EditScope,
+    /// `gradient` or `evolution`.
+    #[serde(default)]
+    pub method: String,
     pub label: String,
     pub rounds: Vec<TuneRound>,
     /// Sampling drift of the final weights from the unedited model.
@@ -1515,6 +1702,8 @@ pub struct TuneReport {
     pub step: f64,
     #[serde(default)]
     pub target_gain: f64,
+    #[serde(default)]
+    pub es: Option<EsOptions>,
     pub base: TuneRound,
     pub runs: Vec<TuneRun>,
     pub seconds: f64,
@@ -1637,7 +1826,8 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
     let measure = |engine: &PretrainEngine,
                    round: usize,
                    current: &[NamedTensor],
-                   gains: (f64, f64)|
+                   gains: (f64, f64),
+                   gradient_cosine: Option<f64>|
      -> Result<TuneRound, TrainError> {
         let all = margins(engine, &contrasts, loops, pad)?;
         let (changed, relative_change) = edit_size(&weights, current);
@@ -1658,24 +1848,56 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
             rerouted_slots: moved.1,
             predicted_gain: gains.0,
             measured_gain: gains.1,
+            gradient_cosine,
         })
     };
-    let base = measure(&engine, 0, &weights, (0.0, 0.0))?;
+    let base = measure(&engine, 0, &weights, (0.0, 0.0), None)?;
     println!(
         "tune base: tuned {:.3}, held-out {:.3}, other {:.3}, val loss {:.4}",
         base.tuned, base.held_out, base.other, base.val_loss
     );
     let mut runs = Vec::new();
-    for scope in EditScope::all() {
+    let tuned_set: Vec<Contrast> = tuned
+        .iter()
+        .map(|index| contrasts[*index].clone())
+        .collect();
+    let scopes: Vec<EditScope> = match options.es {
+        Some(_) => EditScope::evolved().to_vec(),
+        None => EditScope::all().to_vec(),
+    };
+    let method = if options.es.is_some() {
+        "evolution"
+    } else {
+        "gradient"
+    };
+    for scope in scopes {
         let mut current = weights.clone();
         engine.import_weights(&current)?;
         let mut rounds = Vec::new();
         for round in 1..=options.rounds {
             // Logistic loss on the margin: an item's pull is sigmoid(-margin).
             let pull = |margin: f32| 1.0 / (1.0 + margin.exp());
-            let (mut direction, before) =
-                margin_gradient(&engine, &tuned_items, &pull, loops, pad)?;
-            scope.mask(&mut direction, last_core, loops, study.seed);
+            let (mut gradient, before) = margin_gradient(&engine, &tuned_items, &pull, loops, pad)?;
+            scope.mask(&mut gradient, last_core, loops, study.seed);
+            let (direction, cosine) = match &options.es {
+                None => (gradient, None),
+                Some(es) => {
+                    let (evolved, _) = evolved_direction(
+                        &mut engine,
+                        &current,
+                        &tuned_set,
+                        scope,
+                        es,
+                        mix(study.seed ^ mix(round as u64)),
+                        last_core,
+                        loops,
+                        pad,
+                    )?;
+                    let sizes = (dot(&evolved, &evolved) * dot(&gradient, &gradient)).sqrt();
+                    let cosine = dot(&evolved, &gradient) / sizes.max(f64::MIN_POSITIVE);
+                    (evolved, Some(cosine))
+                }
+            };
             let norm = dot(&direction, &direction).sqrt();
             if norm <= 0.0 || !norm.is_finite() {
                 break;
@@ -1698,9 +1920,9 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
             engine.import_weights(&current)?;
             let after = margins(&engine, &contrasts, loops, pad)?;
             let measured = mean(&subset(&after, &tuned)) - mean(&before);
-            let result = measure(&engine, round, &current, (predicted, measured))?;
+            let result = measure(&engine, round, &current, (predicted, measured), cosine)?;
             println!(
-                "tune {} round {round}: tuned {:.3}, held-out {:.3}, other {:.3}, val loss {:.4}, rerouted {:.2}, gain {:+.3} predicted {:+.3}, {:.0}s",
+                "tune {method} {} round {round}: tuned {:.3}, held-out {:.3}, other {:.3}, val loss {:.4}, rerouted {:.2}, gain {:+.3} predicted {:+.3}, {:.0}s",
                 scope.label(),
                 result.tuned,
                 result.held_out,
@@ -1716,7 +1938,11 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
         let drift = probe.drift(&engine)?;
         runs.push(TuneRun {
             scope,
-            label: scope.label().to_string(),
+            method: method.to_string(),
+            label: match options.es {
+                Some(_) => format!("evolution: {}", scope.label()),
+                None => scope.label().to_string(),
+            },
             rounds,
             drift,
         });
@@ -1731,6 +1957,7 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
         other_items: other.len(),
         step: options.step,
         target_gain: options.target_gain,
+        es: options.es,
         base,
         runs,
         seconds: started.elapsed().as_secs_f64(),
@@ -1746,7 +1973,15 @@ pub fn tune_markdown(report: &TuneReport) -> String {
         report.tuned_items,
         report.held_out_items,
         report.other_items,
-        if report.target_gain > 0.0 {
+        if let Some(es) = &report.es {
+            format!(
+                "Each round's direction comes from evolution strategies: {} mirrored pairs of rank-{} perturbations sized {:.1}% of each matrix's typical weight, scored on the edited items with no gradient. The step is {:.2}% of the weights' norm.",
+                es.pairs,
+                es.rank,
+                100.0 * es.sigma,
+                100.0 * report.step
+            )
+        } else if report.target_gain > 0.0 {
             format!(
                 "Each round takes the step predicted to raise the edited items' mean margin by {:.2}, at most {:.2}% of the weights' norm.",
                 report.target_gain,
@@ -1782,11 +2017,11 @@ pub fn tune_markdown(report: &TuneReport) -> String {
             100.0 * run.drift.same_token_noise
         ));
     }
-    out.push_str("\nThe last three columns compare sampled generation with the unedited model under the same random draws: the shift in the next-token distribution, and how often the usual sampler (CDF) and Gumbel-noise sampling pick the same token.\n\n## Round by round\n\nGain is the change in the tuned items' mean margin in that round: what the gradient predicted, then what happened.\n\n| Weights edited | Round | Tuned | Held-out | Other groups | Held-out loss | Routing decisions changed | Predicted gain | Measured gain |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+    out.push_str("\nThe last three columns compare sampled generation with the unedited model under the same random draws: the shift in the next-token distribution, and how often the usual sampler (CDF) and Gumbel-noise sampling pick the same token.\n\n## Round by round\n\nGain is the change in the tuned items' mean margin in that round: what the gradient predicted, then what happened.\n\n| Weights edited | Round | Tuned | Held-out | Other groups | Held-out loss | Routing decisions changed | Predicted gain | Measured gain | Cosine with gradient |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
     for run in &report.runs {
         for round in &run.rounds {
             out.push_str(&format!(
-                "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:+.3} | {:+.3} |\n",
+                "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:+.3} | {:+.3} | {} |\n",
                 run.label,
                 round.round,
                 100.0 * round.tuned,
@@ -1795,7 +2030,10 @@ pub fn tune_markdown(report: &TuneReport) -> String {
                 round.val_loss,
                 100.0 * round.rerouted_slots,
                 round.predicted_gain,
-                round.measured_gain
+                round.measured_gain,
+                round
+                    .gradient_cosine
+                    .map_or("–".to_string(), |cosine| format!("{cosine:+.3}"))
             ));
         }
     }
@@ -1861,6 +2099,44 @@ mod tests {
     }
 
     #[test]
+    fn low_rank_noise_has_unit_variance_and_the_rank_asked_for() {
+        // One rank-1 sample's overall scale varies, so average the variance over seeds.
+        let mean_square = |rank: usize| -> f64 {
+            (0..40u64)
+                .map(|seed| {
+                    let noise = low_rank_noise(seed, 200, 150, rank);
+                    noise.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / noise.len() as f64
+                })
+                .sum::<f64>()
+                / 40.0
+        };
+        assert!(
+            (mean_square(1) - 1.0).abs() < 0.08,
+            "rank 1: {}",
+            mean_square(1)
+        );
+        assert!(
+            (mean_square(4) - 1.0).abs() < 0.08,
+            "rank 4: {}",
+            mean_square(4)
+        );
+        let noise = low_rank_noise(3, 200, 150, 1);
+        // Rank 1: every row is a multiple of the first.
+        let ratio = noise[150] / noise[0];
+        assert!((0..150).all(|col| (noise[150 + col] - ratio * noise[col]).abs() < 1e-3));
+        assert_eq!(low_rank_noise(3, 200, 150, 1), noise);
+        assert_ne!(low_rank_noise(4, 200, 150, 1), noise);
+        let mut normals = Normals::new(9);
+        let draws: Vec<f64> = (0..20_000).map(|_| f64::from(normals.next())).collect();
+        let mean = draws.iter().sum::<f64>() / draws.len() as f64;
+        let spread = draws.iter().map(|d| d * d).sum::<f64>() / draws.len() as f64;
+        assert!(
+            mean.abs() < 0.03 && (spread - 1.0).abs() < 0.05,
+            "{mean} {spread}"
+        );
+    }
+
+    #[test]
     fn edit_scopes_keep_only_their_weights() {
         let grads = || {
             let named = |name: &str, values: Vec<f32>| NamedTensor {
@@ -1897,6 +2173,14 @@ mod tests {
         // With more than one pass the last core layer feeds later routers, so only the coda.
         assert_eq!(kept(EditScope::AfterRouting, 4), [0, 0, 2, 0]);
         assert_eq!(kept(EditScope::Random, 1)[3], 0);
+        let router = NamedTensor {
+            name: "core.0.moe.router.weight".into(),
+            shape: vec![2, 2],
+            values: vec![1.0; 4],
+        };
+        assert!(EditScope::Routers.covers(&router, 1, 1));
+        assert!(!EditScope::AfterRouting.covers(&router, 1, 1));
+        assert!(!EditScope::Routers.covers(&grads()[0], 1, 1));
     }
 
     #[test]

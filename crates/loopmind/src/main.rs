@@ -265,6 +265,15 @@ enum Command {
         /// margin by this much, capped by --step, so every scope pushes equally hard.
         #[arg(long, default_value_t = 0.0)]
         target_gain: f64,
+        /// Above 0: find each round's direction by evolution strategies with this many
+        /// mirrored pairs of low-rank perturbations, instead of by the gradient.
+        #[arg(long, default_value_t = 0)]
+        es_pairs: usize,
+        /// Evolution strategies: perturbation size relative to each matrix's typical weight.
+        #[arg(long, default_value_t = 0.02)]
+        es_sigma: f64,
+        #[arg(long, default_value_t = 1)]
+        es_rank: usize,
     },
     /// Held-out next-token loss of a checkpoint over a packed validation split, at each
     /// loop count.
@@ -828,6 +837,9 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             rounds,
             step,
             target_gain,
+            es_pairs,
+            es_sigma,
+            es_rank,
         } => {
             let out = study.out.clone();
             let report = loopmind_train::tune(&loopmind_train::TuneOptions {
@@ -844,6 +856,11 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 rounds,
                 step,
                 target_gain,
+                es: (es_pairs > 0).then_some(loopmind_train::EsOptions {
+                    pairs: es_pairs,
+                    sigma: es_sigma,
+                    rank: es_rank,
+                }),
             })?;
             loopmind_train::write_study(&report, &loopmind_train::tune_markdown(&report), &out)?;
             println!(
