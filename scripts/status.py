@@ -94,7 +94,12 @@ def training_progress(run: Path) -> str:
         return "starting"
     step = rows[-1]["step"]
     speeds = [row["tokens_per_sec"] for row in rows if row.get("tokens_per_sec")]
-    per_step = [row["tokens"] / row["tokens_per_sec"] for row in rows if row.get("tokens_per_sec")]
+    # Tokens per step: stated by SFT rows, and the growth of tokens_seen for pretrain rows.
+    per_step = []
+    for before, row in zip(rows, rows[1:]):
+        tokens = row.get("tokens") or (row.get("tokens_seen", 0) - before.get("tokens_seen", 0))
+        if tokens > 0 and row.get("tokens_per_sec"):
+            per_step.append(tokens / row["tokens_per_sec"])
     text = f"step {step:,}"
     if schedule:
         text += f" of {schedule:,} ({100 * step / schedule:.0f}%)"
