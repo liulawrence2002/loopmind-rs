@@ -360,6 +360,7 @@ def main() -> None:
              ("Deep supervision", "deep"), ("Averaged balance loss", "balance")]
     round_two = variant_rows(
         [("Second seed of the no-recurrence model", "wp-noloop-s7"),
+         ("State normalized, no loop", "wp-statenorm-noloop"),
          ("The base alone (control)", "wp-r2-base"),
          ("Top-8 experts", "wp-r2-w8"),
          ("Top-8 experts, no loop", "wp-r2-w8-noloop"),
@@ -457,7 +458,7 @@ def main() -> None:
 
     pairs = [("No recurrence, as designed", "wp-noloop", "wp-noloop-s7"),
              ("Chosen looped model", picked.get("LONG_STAGE", ""), "wp-long-s7"),
-             ("Its no-loop twin", "wp-long-noloop", "wp-long-noloop-s7")]
+             ("Its no-loop twin", picked.get("LONG_TWIN_STAGE", "wp-long-noloop"), "wp-long-noloop-s7")]
     seed_rows = []
     for label, first, second in pairs:
         a, b = held_out(first), held_out(second)
