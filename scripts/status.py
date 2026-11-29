@@ -187,6 +187,10 @@ def study() -> None:
     if JOBS.exists():
         counts = {state: len(list((JOBS / state).glob("*.sh"))) for state in ("pending", "running", "done", "failed")}
         print("  job queue: " + ", ".join(f"{count} {state}" for state, count in counts.items()))
+    guard = last_lines(JOBS / "thermal.log", 1)
+    if guard:
+        running = "running" if processes(r"scripts/thermal_guard\.sh run") else "NOT running"
+        print(f"  thermal guard {running}; last: {guard[0][4:110]}")
     reports = sorted(STUDY.glob("*.md"), key=lambda path: path.stat().st_mtime, reverse=True)
     if reports:
         print("  reports, newest first:")
