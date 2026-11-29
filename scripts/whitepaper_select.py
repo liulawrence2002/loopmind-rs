@@ -34,6 +34,9 @@ WIDE = ["experts_per_token=8"]
 # variants fix the loop count at the window's length.
 PLAIN = ['inject="none"', "residual_scale=0.5", "fixed_loops=true", "loop_count_mean=4.0", "bptt_passes=4"]
 VARIANTS = {
+    # The base alone: the control every other variant is read against. Its two settings were
+    # trained apart in the ablations, never together.
+    "wp-r2-base": [],
     "wp-r2-w8": WIDE,
     "wp-r2-soft": ['routing="soft"'],
     "wp-r2-plain4": WIDE + PLAIN,
