@@ -73,6 +73,7 @@ All four use the same tokenizer, data, optimizer, and schedule. They differ only
 
 | Variant | Change | Tests |
 | --- | --- | --- |
+| Base (control) | none: the carried-forward ablations together | what the other variants are measured against |
 | Top-8 | 8 of 32 experts active per token, not 2 | whether the core's active path is too narrow |
 | Top-8, no loop | the same model run once | what the loop adds at that width |
 | Soft | every expert weighted by its router probability; no hard cut | whether the routing discontinuity hurts training |
@@ -152,6 +153,8 @@ Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosin
    If the chosen combination was never trained as a whole, it gets one more 50M run and is kept if it is within 0.01 of the best single variant. Otherwise the best single variant is used.
 5. **Long runs.** The chosen model's no-loop twin trains on 500M tokens first, then the looped model.
 
+The base control was added on 2026-11-29, after the first round-two variant (top-8) had finished and before any other had. That variant differed from the best ablation in two settings at once, and the run that would separate them was missing ([Section 5.4](#54-recipe-ablations)). The control changes no rule. If rule 4 ends at the base, the control is the "one more 50M run" of its last clause.
+
 Rules 3 to 5 replaced an earlier rule 3 on 2026-11-28. The earlier rule adopted the single best ablation if it beat the default by 0.02. It was replaced before any round-two variant was trained, but **after** the first ablation (state normalization) was half finished and its partial curve had been looked at; that curve is what prompted the review. The fixed-loop, full-backpropagation, and loop-mean-2 ablations had not started.
 
 Rule 2 was revised once. It first compared benchmark means, with a 0.5-point margin. The first 50M model then scored at chance on seven of the eight tasks ([Section 5.1](#51-first-results-at-50m-tokens)), so a benchmark mean could not separate two 50M models. The rule was changed to held-out loss on 2026-11-28, before the mean-8 model was trained.
@@ -224,6 +227,18 @@ Held-out loss at 50M tokens on the full validation split.
 - These are single seeds of each looped variant. Two seeds of the no-recurrence model differ by 0.003 ([Section 5.7](#57-seed-spread)), so the 0.049 lead of the normalized looped model over it is well outside that spread.
 
 Under rule 3, every round-two variant carries both a fixed loop count of 4 and state normalization. Those two were trained apart, never together, so their combination is itself untested until round two.
+
+**Round two, in progress.** Every variant has a fixed loop count of 4 and state normalization, plus its own change. One run each, 50M tokens.
+
+| Variant | r = 1 | r = 2 | r = 4 | r = 8 | r = 16 | BLiMP at r = 4 | Easy questions at r = 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Top-8 | 4.491 | 4.264 | **4.141** | 4.245 | 4.478 | 58.3% | 35.0% |
+
+- **Eight active experts are not adopted.** The top-8 variant reached 4.141. That is 0.052 worse than state normalization alone (4.089) and level with no recurrence (4.138). It trailed the state-normalized model at steps 1,000 and 1,500 of training as well (4.306 against 4.292, and 4.149 against 4.111). Rule 4 takes eight experts only if they lower the loss.
+- **This run does not say why.** It differs from the state-normalization run in two ways: eight experts, and a fixed loop count. Either could cost the 0.052. A control with the fixed loop count, state normalization, and two experts was added to separate them, and trains next ([Section 4.6](#46-decision-rules)).
+- **The fixed loop count kept its shape.** Loss is 4.491 at `r = 1` and 4.478 at `r = 16`. State normalization flattened the loop curve when the loop count varied in training; here it did not.
+- **The reason for keeping fixed loops did not hold up.** Rule 3 kept them because they let several sequences share a forward pass. Measured, two sequences per pass trained at 9,690 tokens per second against 11,326 for one, and four did not fit in memory. So round two trains one sequence per pass, and the fixed count now has to earn its place on loss alone.
+- BLiMP was 58.3%, the highest of any 50M model here. Two seeds of one model differ by 1.1 points, so this is weak evidence.
 
 The plain-addition re-injection was this project's own simplification of the design it follows ([architecture.md, Decision 3](architecture.md#decision-3-add-the-input-back-in-on-every-pass)). The result says that simplification was the largest single cause of the looped model's deficit.
 

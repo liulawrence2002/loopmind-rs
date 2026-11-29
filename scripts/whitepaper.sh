@@ -428,23 +428,30 @@ if ! grep -q '^LONG_MODEL=' "$WP/choices.env"; then
   "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-long.toml" $R2_SETTINGS
   long_stage=$R2_TRAINED
   if [ -z "$R2_TRAINED" ]; then
-    # The chosen combination was never trained as a whole: one more 50M run.
-    variant wp-r2-combo "$WP/configs/model-long.toml" "1,2,4,8,16"
-    best_single=$("$PY" -c '
-import json, glob
+    # The chosen combination was never trained as a whole: one more 50M run, unless it is
+    # the round-two base itself, which has its own control run (wp-r2-base).
+    combo_stage=wp-r2-combo
+    if [ "$(tr ' ' '\n' <<< "$R2_SETTINGS" | sort)" = "$(tr ' ' '\n' <<< "$R2_BASE" | sort)" ] \
+      && [ -e "$WP/val-wp-r2-base.done" ]; then
+      combo_stage=wp-r2-base
+    else
+      variant wp-r2-combo "$WP/configs/model-long.toml" "1,2,4,8,16"
+    fi
+    best_single=$(COMBO=$combo_stage "$PY" -c '
+import json, glob, os
 losses = {}
 for path in glob.glob("runs/bench/val-wp-*.json"):
     stage = path.split("val-")[1][:-5]
-    if "noloop" in stage or "unshared" in stage or stage == "wp-r2-combo":
+    if "noloop" in stage or "unshared" in stage or stage in ("wp-r2-combo", os.environ["COMBO"]):
         continue
     losses[stage] = min(json.load(open(path))["loss"].values())
 stage = min(losses, key=losses.get)
 print(stage, losses[stage])')
-    combo=$(best_val wp-r2-combo 2> /dev/null || echo 99)
+    combo=$(best_val "$combo_stage" 2> /dev/null || echo 99)
     single_stage=${best_single%% *}
     if "$PY" -c "import sys; sys.exit(0 if float('$combo') <= float('${best_single##* }') + 0.01 else 1)"; then
       log "combination kept: $combo against best single $best_single"
-      long_stage=wp-r2-combo
+      long_stage=$combo_stage
     else
       log "combination dropped: $combo against best single $best_single; using $single_stage"
       long_stage=$single_stage
