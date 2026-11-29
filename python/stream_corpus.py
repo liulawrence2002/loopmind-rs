@@ -14,6 +14,9 @@ from pathlib import Path
 
 from datasets import load_dataset
 
+sys.dont_write_bytecode = True  # no __pycache__ beside the scripts
+import quick_pairs  # noqa: E402
+
 PRETRAIN = {
     "fineweb": ("HuggingFaceFW/fineweb-edu", "sample-10BT", "text"),
     "cosmopedia": ("HuggingFaceTB/smollm-corpus", "cosmopedia-v2", "text"),
@@ -144,10 +147,20 @@ def stream_pretrain(source: str, revision: str, skip: int) -> None:
     sys.stdout.flush()
 
 
-def stream_sft(revision: str, skip: int) -> tuple[dict, set]:
+def asks_benchmark(messages: list, guard, counts: dict, source: str) -> bool:
+    """A user turn is a question from `evals/quick.jsonl`. Only checked in builds with
+    quick pairs, where `guard` is set."""
+    if guard is None or not guard.blocks_messages(messages):
+        return False
+    counts[source] = counts.get(source, 0) + 1
+    return True
+
+
+def stream_sft(revision: str, skip: int, guard=None, counts=None) -> tuple[dict, set]:
     """FABLE's chat configs. A row stays English only if FABLE tags it `en` and it passes
     `language_of`. Returns the skip state for later sources and the normalized user
-    prompts of the eval configs."""
+    prompts of the eval configs. With `guard`, a row that asks a benchmark question is
+    flagged `eval_overlap`; without it the rows are exactly as before."""
     state = {"left": skip, "written": 0}
     eval_prompts = set()
     for config in SFT_CONFIGS:
@@ -174,17 +187,17 @@ def stream_sft(revision: str, skip: int) -> tuple[dict, set]:
             language = row.get("language") or ""
             if language.strip().lower() in ("en", "english") and language_of(messages) != "en":
                 language = language_of(messages)
-            emit(
-                {
-                    "id": str(row.get("id") or ""),
-                    "config": config,
-                    "category": row.get("category") or config,
-                    "license": row.get("license") or "",
-                    "language": language,
-                    "messages": messages,
-                },
-                state,
-            )
+            out = {
+                "id": str(row.get("id") or ""),
+                "config": config,
+                "category": row.get("category") or config,
+                "license": row.get("license") or "",
+                "language": language,
+                "messages": messages,
+            }
+            if asks_benchmark(messages, guard, counts, "fable"):
+                out["eval_overlap"] = True
+            emit(out, state)
     sys.stdout.flush()
     return state, eval_prompts
 
@@ -260,7 +273,9 @@ def minimind_messages(conversation: list) -> list | None:
     return messages
 
 
-def stream_minimind(path: str, revision: str, state: dict, eval_prompts: set) -> None:
+def stream_minimind(
+    path: str, revision: str, state: dict, eval_prompts: set, guard=None, counts=None
+) -> None:
     """MiniMind SFT rows after FABLE's, tagged by `language_of` so the Rust side drops the
     non-English ones (most are Chinese). Rows it cannot render go out empty."""
     with open(minimind_path(path, revision), encoding="utf-8") as lines:
@@ -278,7 +293,8 @@ def stream_minimind(path: str, revision: str, state: dict, eval_prompts: set) ->
                     "language": language_of(messages),
                     "messages": messages,
                     "trim_to_fit": True,
-                    "eval_overlap": repeats_eval(messages, eval_prompts),
+                    "eval_overlap": repeats_eval(messages, eval_prompts)
+                    or asks_benchmark(messages, guard, counts, "minimind"),
                 },
                 state,
             )
@@ -287,7 +303,9 @@ def stream_minimind(path: str, revision: str, state: dict, eval_prompts: set) ->
 SMOLTALK_REPO = "HuggingFaceTB/smol-smoltalk"
 
 
-def stream_smoltalk(revision: str, state: dict, eval_prompts: set) -> None:
+def stream_smoltalk(
+    revision: str, state: dict, eval_prompts: set, guard=None, counts=None
+) -> None:
     """The train split of smol-smoltalk (Apache-2.0), the SFT mix for SmolLM2-135M/360M.
     The parquet files are fetched once into the Hugging Face cache. Config names keep the
     row's source, as `smoltalk:<source>`."""
@@ -315,11 +333,99 @@ def stream_smoltalk(revision: str, state: dict, eval_prompts: set) -> None:
                         "language": language_of(messages),
                         "messages": messages,
                         "trim_to_fit": True,
-                        "eval_overlap": repeats_eval(messages, eval_prompts),
+                        "eval_overlap": repeats_eval(messages, eval_prompts)
+                        or asks_benchmark(messages, guard, counts, "smoltalk"),
                     },
                     state,
                 )
                 number += 1
+
+
+SIMPLEWIKI_REPO, SIMPLEWIKI_CONFIG, _ = PRETRAIN["simplewiki"]
+
+
+def simplewiki_articles(revision: str, limit: int):
+    """(id, title, text) for the first `limit` articles of Simple English Wikipedia that
+    have text, in the order the pretrain stream reads them. The parquet file is fetched
+    once into the Hugging Face cache."""
+    import pyarrow.parquet as pq
+    from huggingface_hub import snapshot_download
+
+    root = Path(
+        snapshot_download(
+            SIMPLEWIKI_REPO,
+            repo_type="dataset",
+            revision=revision,
+            allow_patterns=[f"{SIMPLEWIKI_CONFIG}/train-*"],
+        )
+    )
+    seen = 0
+    for path in sorted(root.glob(f"{SIMPLEWIKI_CONFIG}/train-*.parquet")):
+        for batch in pq.ParquetFile(path).iter_batches(
+            batch_size=4096, columns=["id", "title", "text"]
+        ):
+            for row in batch.to_pylist():
+                if not str(row.get("text") or "").strip():
+                    continue  # the pretrain stream skips these too
+                if seen == limit:
+                    return
+                seen += 1
+                yield row.get("id"), row.get("title") or "", row.get("text") or ""
+
+
+def quick_row(ident: str, config: str, license: str, question: str, answer: str, eval_prompts: set) -> dict:
+    messages = [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": answer},
+    ]
+    return {
+        "id": ident,
+        "config": config,
+        "license": license,
+        "language": language_of(messages),
+        "messages": messages,
+        "trim_to_fit": False,
+        "eval_overlap": repeats_eval(messages, eval_prompts),
+    }
+
+
+def stream_quick(args, guard, state: dict, eval_prompts: set, counts: dict) -> None:
+    """Short question-and-answer pairs after the other sources: `quick:wiki` from Simple
+    English Wikipedia lead sentences, then `quick:arithmetic`. See `quick_pairs.py`. The
+    counts, and what the benchmark guard dropped, go to stderr."""
+    if args.quick_pairs > 0:
+        pairs, wiki = quick_pairs.wiki_pairs(
+            simplewiki_articles(args.quick_revision, args.quick_articles),
+            guard,
+            args.quick_pairs,
+            args.quick_seed,
+        )
+        for ident, question, answer in pairs:
+            row = quick_row(
+                f"quick-wiki-{ident}", "quick:wiki", quick_pairs.WIKI_LICENSE, question, answer, eval_prompts
+            )
+            emit(row, state)
+        print(f"quick:wiki {json.dumps(wiki, sort_keys=True)}", file=sys.stderr)
+    if args.quick_arithmetic > 0:
+        pairs, dropped = quick_pairs.arithmetic_pairs(args.quick_arithmetic, args.quick_seed, guard)
+        for number, (question, answer, _) in enumerate(pairs):
+            row = quick_row(
+                f"quick-arithmetic-{number:06d}",
+                "quick:arithmetic",
+                quick_pairs.ARITHMETIC_LICENSE,
+                question,
+                answer,
+                eval_prompts,
+            )
+            emit(row, state)
+        print(
+            f"quick:arithmetic emitted {len(pairs)}, benchmark overlap dropped {dropped}",
+            file=sys.stderr,
+        )
+    print(
+        f"benchmark questions flagged eval_overlap in other sources: {json.dumps(counts, sort_keys=True)}",
+        file=sys.stderr,
+    )
 
 
 def main() -> None:
@@ -331,17 +437,38 @@ def main() -> None:
     parser.add_argument("--minimind-file", default="")
     parser.add_argument("--minimind-revision", default="")
     parser.add_argument("--smoltalk-revision", default="")
+    parser.add_argument("--quick-pairs", type=int, default=0, help="most quick:wiki rows to emit")
+    parser.add_argument("--quick-arithmetic", type=int, default=0, help="quick:arithmetic rows")
+    parser.add_argument(
+        "--quick-articles",
+        type=int,
+        default=quick_pairs.PRETRAIN_ARTICLES,
+        help="leading Simple English Wikipedia articles to draw quick:wiki rows from",
+    )
+    parser.add_argument("--quick-revision", default="", help="commit of wikimedia/wikipedia")
+    parser.add_argument("--quick-eval-file", default=str(quick_pairs.EVAL_FILE))
+    parser.add_argument("--quick-seed", type=int, default=42)
     args = parser.parse_args()
     if args.kind == "pretrain":
         if args.source not in PRETRAIN:
             raise SystemExit(f"unknown pretrain source {args.source}")
         stream_pretrain(args.source, args.revision, args.skip)
     else:
-        state, eval_prompts = stream_sft(args.revision, args.skip)
+        quick = args.quick_pairs > 0 or args.quick_arithmetic > 0
+        if args.quick_pairs > 0 and not args.quick_revision:
+            raise SystemExit("--quick-pairs needs --quick-revision")
+        # The benchmark's questions stay out of every source of a build with quick pairs.
+        guard = quick_pairs.EvalGuard.from_file(args.quick_eval_file) if quick else None
+        counts = {}
+        state, eval_prompts = stream_sft(args.revision, args.skip, guard, counts)
         if args.minimind_file:
-            stream_minimind(args.minimind_file, args.minimind_revision, state, eval_prompts)
+            stream_minimind(
+                args.minimind_file, args.minimind_revision, state, eval_prompts, guard, counts
+            )
         if args.smoltalk_revision:
-            stream_smoltalk(args.smoltalk_revision, state, eval_prompts)
+            stream_smoltalk(args.smoltalk_revision, state, eval_prompts, guard, counts)
+        if quick:
+            stream_quick(args, guard, state, eval_prompts, counts)
         sys.stdout.flush()
 
 

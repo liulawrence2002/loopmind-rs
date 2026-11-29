@@ -78,7 +78,7 @@ Simple English Wikipedia used 137,962 of its 241,787 articles, and FABLE 6,279 o
 
 ## SFT
 
-English chat rows from FABLE, excluding `raw_text_corpus` and the `turkish_language` config, then optionally MiniMind's and smol-smoltalk's English rows, in that order. A FABLE row's `language` must be `en` or `english`. Rows are rendered with the M2 chat template (`<|bos|>`, role turns, `<|eos|>` when the transcript ends on an assistant turn). The loss mask is 1 on assistant content, the `<|im_end|>` that closes it, and that final `<|eos|>`.
+English chat rows from FABLE, excluding `raw_text_corpus` and the `turkish_language` config, then optionally MiniMind's and smol-smoltalk's English rows and the [quick pairs](#quick-pairs), in that order. A FABLE row's `language` must be `en` or `english`. Rows are rendered with the M2 chat template (`<|bos|>`, role turns, `<|eos|>` when the transcript ends on an assistant turn). The loss mask is 1 on assistant content, the `<|im_end|>` that closes it, and that final `<|eos|>`.
 
 ### English only
 
@@ -152,11 +152,74 @@ With `sft.smoltalk = true`, the train split of [smol-smoltalk](https://huggingfa
 
 Before the build, 1,267 rows (0.3%) failed the English check, mostly in openhermes-50k: translations and tasks in other languages. 27 rows repeated an eval prompt. 59% of rows are three-turn Magpie chats. Only 47% of rows are under about 3,300 characters, which is roughly 1,024 tokens, so trimming keeps the rest as their opening turns.
 
-Kept conversations are at most `sft.max_tokens` (1024). Drop reasons recorded in the manifest: `non_english`, `cc_by_sa`, `too_long`, `empty`, `no_assistant`, `bad_role`, `eval_overlap`; `trimmed` counts kept rows that lost trailing turns. CC-BY-SA rows (license string containing `cc-by-sa`, case insensitive) are kept unless `sft.exclude_cc_by_sa` is true. `english_license_counts` counts every English row, including ones dropped later for length or license.
+Kept conversations are at most `sft.max_tokens` (1024). Drop reasons recorded in the manifest: `non_english`, `cc_by_sa`, `too_long`, `empty`, `no_assistant`, `bad_role`, `eval_overlap`, `long_answer`; `trimmed` counts kept rows that lost trailing turns. CC-BY-SA rows (license string containing `cc-by-sa`, case insensitive) are kept unless `sft.exclude_cc_by_sa` is true. `english_license_counts` counts every English row, including ones dropped later for length or license.
 
 Eval holds out `sft.eval_rows` (2000) checkable rows: `math_reasoning`, `logic_reasoning`, `science_knowledge`, and `structured_output`, 500 from each config, the lowest stable hashes first. If one config is short, the remainder is filled from the other three. Those rows are not in the train shards. `sft/eval.jsonl` stores `id`, `config`, `license`, `reference` (last assistant text), `tokens`, and `loss_mask`.
 
 Train shards use magic `LMDS`: version, row count, then for each row a `u16` length, the token ids, and the mask bytes.
+
+### Quick pairs
+
+`sft.quick_pairs` and `sft.quick_arithmetic` add short question-and-answer rows after the other sources. They are for a model that answers quick factual questions. Fine-tuning teaches the form of an answer, not the fact, so the wiki answers are sentences the model read in pretraining. The rules are in `python/quick_pairs.py`. `python3 python/test_quick_pairs.py` tests them and needs only the standard library.
+
+**`quick:wiki`.** The stream reads Simple English Wikipedia at `revisions.simplewiki`, the commit the 500M mix read, and takes the first `sft.quick_articles` articles in stream order. The default is 137,962, the articles that mix read; the titles and their order were checked against the pretrain stream. When an article's first sentence defines its title, the row asks "What is Modena?" or "Who was Albert Einstein?" and answers with that sentence as written:
+
+```text
+What is Modena?            Modena is a city in Emilia-Romagna, northern Italy.
+What is a nail bomb?       A nail bomb is a weapon that is made of a bag of nails with an bomb inside.
+Who was Albert Einstein?   Albert Einstein (14 March 1879 – 18 April 1955) was a German-born American scientist.
+```
+
+The rules are conservative. An article is skipped unless all of these hold:
+
+- **Title.** It has no parentheses, has a letter in it (so no year pages), and is not a "List of" page.
+- **Sentence.** The first paragraph has a clear first sentence. A period after "St." or an initial does not end it, "Apple Inc. It" does, and a period followed by a lowercase word skips the article. The sentence has 6 to 40 words, no markup or half-empty brackets left by a removed template, no doubled space where one was cut out, and only Latin script. Disambiguation pages ("may refer to") are skipped.
+- **Subject.** The sentence opens with the title. A leading "The", "A", or "An", quotation marks, a plural "s" before "are", and one parenthetical right after the title are allowed. Then comes "is", "was", "are", or "were", and a predicate that opens like a definition ("a", "the", "one of"). "Frederick Joseph Yates ... was an English artist" under the title "Fred Yates" is skipped, and so is "... was founded in 1981".
+- **Who or what.** The head noun of the predicate decides. A person noun ("an English artist", "a former football player") gives "Who", when the parenthetical has life dates or the next sentence opens with "He" or "She". A thing noun ("a 1984 movie", "a commune") gives "What". A leading "A" or "An" always gives "What" ("What is a nurse?"). With neither kind of noun, any sign of a person skips the article: life dates, a "who" clause, or a nearby he, she, his, or her. Fictional characters and gods are skipped.
+
+The question keeps the verb of the sentence, so the tense matches, and keeps a leading article in lowercase ("What is the Sumatran tiger?"). A title whose only capital is its first letter is lowercased when the article writes it in lowercase elsewhere ("What is pollen?").
+
+**`quick:arithmetic`.** Sums and differences of numbers from 0 to 20, half of them single digits, and products of numbers from 0 to 12. Differences are never negative. Each operation has five phrasings ("What is 7 + 8?", "What is 7 plus 8?", "7 + 8 = ?", "Add 7 and 8.", "What is the sum of 7 and 8?") and three answer forms ("15", "7 + 8 = 15", "The answer is 15."). The bare number is the form the benchmark scores, so it gets half the rows. The generator is seeded with `seed`. There are about 760 facts, so rows repeat: 30,000 rows hold 9,807 different question-and-answer strings.
+
+**Leakage guard.** `evals/quick.jsonl` must stay out of the training data. `EvalGuard` reads it (`--quick-eval-file`) and drops:
+
+- any pair whose question matches a benchmark question, after lowercasing, stripping punctuation, and collapsing whitespace;
+- any arithmetic pair with the operands and operator of a benchmark item, in every phrasing. `4 + 3` is dropped for the benchmark's `3 + 4`; subtraction keeps its order;
+- any wiki pair whose title is the correct answer of a `capitals` item or the place its question names. "What is Paris?" would answer "What is the capital of France?", and the lead of "Sydney" names its country;
+- any wiki pair whose title is the correct answer of an item in another category, in the singular or the plural. The lead of "June" says it is the sixth month, and the benchmark asks "What is the sixth month of the year?". The lead of "April", the first article in the stream, says it comes between March and May, so it is dropped too.
+
+In a build with quick pairs the first check also runs on the other sources: a FABLE, MiniMind, or smol-smoltalk row with a benchmark question as a user turn is counted as `eval_overlap`. Builds without quick pairs are not changed. The guard works on titles and questions. A benchmark fact can still appear inside the lead of another article, as it does in the pretraining text.
+
+**`sft.max_answer_tokens`.** Unset means no limit. When set, a row from the other sources whose final assistant answer is longer than this many tokens is dropped as `long_answer`. Only the final answer is measured, after any trimming, without its `<|im_end|>` and `<|eos|>`. The held-out eval rows are chosen before the limit applies, so `eval.jsonl` is the same file with or without it.
+
+**Measured build.** `configs/whitepaper/data-sft-quick.toml` is the whitepaper SFT mix (`configs/whitepaper/data-sft.toml`) with `quick_pairs = 120000`, `quick_arithmetic = 30000`, and `max_answer_tokens = 128`. It writes `data/prepared-wpq`. Measured on the 4070 box on 2026-11-29, the build took 1,069.4 s:
+
+| Outcome | Rows |
+| --- | ---: |
+| seen | 746,387 |
+| kept train | 267,382 |
+| kept eval | 2,000 |
+| dropped long_answer | 419,251 |
+| dropped too_long | 28,449 |
+| dropped non_english | 28,259 |
+| dropped eval_overlap | 1,046 |
+| trimmed to fit, kept | 2,073 |
+
+| Train split | Rows | Share | Tokens | Mean tokens |
+| --- | ---: | ---: | ---: | ---: |
+| FABLE | 101,137 | 37.8% | 26.4M | 261 |
+| smol-smoltalk | 80,199 | 30.0% | 23.2M | 289 |
+| quick:wiki | 56,046 | 21.0% | 2.7M | 48 |
+| quick:arithmetic | 30,000 | 11.2% | 0.7M | 22 |
+| total | 267,382 | | 53.0M | 198 |
+
+- Quick pairs are 32.2% of the train rows and 6.4% of the train tokens. With a token-mean loss they would hardly count, so the SFT config for this data sets `loss_weighting = "row"` ([sft.md](sft.md)).
+- The answer limit drops 82% of smol-smoltalk's kept rows (447,224 to 80,199) and a third of FABLE's.
+- The rules pass 56,245 of the 137,962 articles, so `quick_pairs = 120000` is a ceiling they do not reach. 12,787 pairs ask "Who" and 43,259 ask "What". Skipped: 44,598 leads that do not open with the title (for example a fuller name than the title, or a title with a comma), 16,252 for length or markup, 8,872 titles with parentheses, 3,954 without a clear first sentence, 3,244 unsure about a person, 1,777 not a definition, 1,524 lists, 1,350 titles without a letter, and 146 disambiguation pages.
+- The guard drops 199 wiki pairs: 43 capitals and named places, 156 titles that are a benchmark answer, and none by question. It rejects 3,620 arithmetic draws on the way to 30,000 rows. In the other sources, 33 rows ask a benchmark question (8 in FABLE, 25 in smol-smoltalk), which takes `eval_overlap` from 1,013 to 1,046.
+- `eval.jsonl` is byte-identical to the one in `data/prepared-wp` (SHA-256 `1c17344a…`).
+- An SFT epoch is 16,712 steps of 16 rows.
+- In two seeded samples of 40 wiki pairs read by an AI model, none had the wrong "Who" or "What", a subject other than the title, a cut-off sentence, or markup. Six of the 80 had a flaw carried over from the article: a common noun left capitalized ("What is Adsorption?"), a missing "the", or awkward grammar.
 
 ## Dataloader
 
