@@ -30,12 +30,14 @@ REFERENCE = "wp-loop4"
 # variants built on eight active experts; `scripts/whitepaper.sh` builds them from this
 # same table through `variants`.
 WIDE = ["experts_per_token=8"]
-PLAIN = ['inject="none"', "residual_scale=0.5"]
+# Without re-injection the prelude is trained only through the backprop window, so these
+# variants fix the loop count at the window's length.
+PLAIN = ['inject="none"', "residual_scale=0.5", "fixed_loops=true", "loop_count_mean=4.0", "bptt_passes=4"]
 VARIANTS = {
     "wp-r2-w8": WIDE,
     "wp-r2-soft": ['routing="soft"'],
     "wp-r2-plain4": WIDE + PLAIN,
-    "wp-r2-plain2": WIDE + PLAIN + ["loop_count_mean=2.0", "loop_count_max=2", "bptt_passes=2", "fixed_loops=true"],
+    "wp-r2-plain2": WIDE + PLAIN + ["loop_count_mean=2.0", "loop_count_max=2", "bptt_passes=2"],
     "wp-r2-deep": WIDE + ["deep_supervision=0.5"],
     "wp-r2-sampled": WIDE + ['routing="sampled-top-k"', "router_noise=0.5"],
     "wp-r2-balance": WIDE + ['balance_over_passes="mean"'],

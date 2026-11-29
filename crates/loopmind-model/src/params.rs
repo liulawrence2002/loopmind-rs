@@ -13,6 +13,10 @@
 //! - Active parameters are one pass over the unique layers with top-k experts
 //!   per core layer. Embeddings and the output head are excluded. Inactive
 //!   experts are excluded. Routers are included.
+//! - Under `routing = "soft"` every expert contributes to every token, so all
+//!   experts are active. `"sampled-top-k"` uses k experts per token like `"top-k"`.
+//! - `inject`, `residual_scale`, `router_noise`, `deep_supervision`, and
+//!   `balance_over_passes` add no parameters.
 
 use crate::config::{ConfigError, LoopMindConfig};
 
@@ -33,7 +37,8 @@ pub struct ParamBreakdown {
     pub routers: u64,
     /// Every expert in the shared core.
     pub experts: u64,
-    /// Experts on the top-k path of one pass through the core.
+    /// Experts one token uses on one pass through the core: the top-k path, or every
+    /// expert under soft routing.
     pub active_experts: u64,
     /// All stored parameters. The shared core is included once.
     pub total: u64,
@@ -42,7 +47,7 @@ pub struct ParamBreakdown {
 }
 
 impl ParamBreakdown {
-    /// Experts that exist in the checkpoint and are not on the top-k path.
+    /// Experts that exist in the checkpoint and that one token does not use.
     pub fn inactive_experts(self) -> u64 {
         self.experts - self.active_experts
     }
@@ -87,7 +92,7 @@ impl LoopMindConfig {
 
         let expert = mul(mul(3, d)?, dim(self.expert_intermediate_size)?)?;
         let experts = mul(mul(expert, n_experts)?, n_core)?;
-        let active_experts = mul(mul(expert, dim(self.experts_per_token)?)?, n_core)?;
+        let active_experts = mul(mul(expert, dim(self.active_experts_per_token())?)?, n_core)?;
 
         let embeddings = mul(dim(self.vocab_size)?, d)?;
         let head = if self.tie_embeddings { 0 } else { embeddings };
@@ -116,6 +121,11 @@ impl LoopMindConfig {
     /// Counts 6 FLOPs per active parameter (2 forward, 4 backward). The prelude and
     /// coda run once. The core's active parameters run `mean_loops` times. Embeddings
     /// are a lookup and are not included.
+    ///
+    /// Soft routing counts every expert, through the census. Deep supervision sends a
+    /// second state through the coda and the final norm, so they are counted twice when
+    /// it is on and a sequence can have an earlier pass to read. A sequence that draws
+    /// a single loop skips that second read, which this estimate ignores.
     pub fn train_flops_per_token(&self, mean_loops: f64) -> Result<f64, ConfigError> {
         let params = self.param_breakdown()?;
         let width = self.d_model as u64;
@@ -130,7 +140,14 @@ impl LoopMindConfig {
             attn_one * n_core + norms_per_layer * n_core + params.routers + params.active_experts;
         let non_core =
             attn_one * n_dense + dense_one * n_dense + norms_per_layer * n_dense + final_norm;
-        Ok(6.0 * (non_core as f64 + mean_loops * core_once as f64))
+        let second_read =
+            if self.deep_supervision > 0.0 && self.bptt_passes >= 2 && mean_loops > 1.0 {
+                let n_coda = self.n_coda_layers as u64;
+                (attn_one + dense_one + norms_per_layer) * n_coda + final_norm
+            } else {
+                0
+            };
+        Ok(6.0 * ((non_core + second_read) as f64 + mean_loops * core_once as f64))
     }
 
     /// Multi-line census for the `params` command.
@@ -206,6 +223,48 @@ fn render(config: &LoopMindConfig, params: &ParamBreakdown) -> String {
         &mut out,
         format_args!("aux loss coef: {}", config.aux_loss_coef),
     );
+    // Variant options are listed only when they differ from the default model.
+    if config.inject != "add" {
+        line(&mut out, format_args!("inject: {}", config.inject));
+    }
+    if config.residual_scale != 1.0 {
+        line(
+            &mut out,
+            format_args!("core residual scale: {}", config.residual_scale),
+        );
+    }
+    match config.routing.as_str() {
+        "soft" => line(
+            &mut out,
+            format_args!(
+                "routing: soft, all {} experts weighted per token (top-{} is not used)",
+                config.n_experts, config.experts_per_token
+            ),
+        ),
+        "sampled-top-k" => line(
+            &mut out,
+            format_args!(
+                "routing: sampled-top-k in training (Gumbel noise x {}), top-k at inference",
+                config.router_noise
+            ),
+        ),
+        _ => {}
+    }
+    if config.deep_supervision > 0.0 {
+        line(
+            &mut out,
+            format_args!(
+                "deep supervision: {} x loss at one earlier pass",
+                config.deep_supervision
+            ),
+        );
+    }
+    if config.balance_over_passes != "sum" {
+        line(
+            &mut out,
+            format_args!("balance loss over passes: {}", config.balance_over_passes),
+        );
+    }
     line(&mut out, format_args!(""));
 
     let embed_label = if config.tie_embeddings {
@@ -392,6 +451,102 @@ mod tests {
             dense_route.active - sparse.active,
             sparse.inactive_experts()
         );
+    }
+
+    #[test]
+    fn soft_routing_makes_every_expert_active() {
+        let base = LoopMindConfig::default().param_breakdown().unwrap();
+        let soft_config = LoopMindConfig {
+            routing: "soft".into(),
+            ..LoopMindConfig::default()
+        };
+        let soft = soft_config.param_breakdown().unwrap();
+        assert_eq!(soft.total, base.total);
+        assert_eq!(soft.total, 9_914_624);
+        assert_eq!(soft.experts, base.experts);
+        assert_eq!(soft.active_experts, soft.experts);
+        assert_eq!(soft.inactive_experts(), 0);
+        assert_eq!(soft.active, base.active + base.inactive_experts());
+        // attention + norms + dense + routers + all 2 * 32 experts of 3 * 256 * 128.
+        assert_eq!(soft.active, 2_377_984 + 2 * 30 * 3 * 256 * 128);
+        assert_eq!(soft.total, soft.active + soft.embeddings);
+
+        // The same census as top-k with k set to every expert.
+        let all_k = LoopMindConfig {
+            experts_per_token: 32,
+            ..LoopMindConfig::default()
+        };
+        assert_eq!(soft, all_k.param_breakdown().unwrap());
+
+        // The core's expert cost per loop grows by the experts that were inactive.
+        let base_flops = LoopMindConfig::default()
+            .train_flops_per_token(4.0)
+            .unwrap();
+        let soft_flops = soft_config.train_flops_per_token(4.0).unwrap();
+        assert_eq!(
+            soft_flops - base_flops,
+            6.0 * 4.0 * base.inactive_experts() as f64
+        );
+        let report = soft_config.report().unwrap();
+        assert!(report.contains("routing: soft"));
+        let inactive = report
+            .lines()
+            .find(|row| row.trim_start().starts_with("inactive experts"))
+            .unwrap();
+        assert!(inactive.ends_with(" 0"), "{inactive}");
+    }
+
+    #[test]
+    fn the_other_variants_leave_the_census_alone() {
+        let base_config = LoopMindConfig::default();
+        let base = base_config.param_breakdown().unwrap();
+        let variant = LoopMindConfig {
+            inject: "none".into(),
+            residual_scale: 0.5,
+            routing: "sampled-top-k".into(),
+            router_noise: 2.0,
+            deep_supervision: 0.5,
+            balance_over_passes: "mean".into(),
+            ..LoopMindConfig::default()
+        };
+        assert_eq!(variant.param_breakdown().unwrap(), base);
+
+        // Deep supervision reads the coda and the final norm a second time.
+        let d = 256.0;
+        let coda = 196_608.0 + 3.0 * d * 768.0 + 2.0 * d;
+        let extra = variant.train_flops_per_token(4.0).unwrap()
+            - base_config.train_flops_per_token(4.0).unwrap();
+        assert_eq!(extra, 6.0 * (coda + d));
+        // One loop leaves no earlier pass, and neither does a one-pass backprop window.
+        assert_eq!(
+            variant.train_flops_per_token(1.0).unwrap(),
+            base_config.train_flops_per_token(1.0).unwrap()
+        );
+        let one_pass_window = LoopMindConfig {
+            bptt_passes: 1,
+            ..variant.clone()
+        };
+        assert_eq!(
+            one_pass_window.train_flops_per_token(4.0).unwrap(),
+            base_config.train_flops_per_token(4.0).unwrap()
+        );
+
+        let report = variant.report().unwrap();
+        assert!(report.contains("inject: none"));
+        assert!(report.contains("core residual scale: 0.5"));
+        assert!(report.contains("routing: sampled-top-k"));
+        assert!(report.contains("deep supervision: 0.5"));
+        assert!(report.contains("balance loss over passes: mean"));
+        let default_report = base_config.report().unwrap();
+        for word in [
+            "inject",
+            "residual scale",
+            "routing",
+            "deep supervision",
+            "balance loss",
+        ] {
+            assert!(!default_report.contains(word), "{word}");
+        }
     }
 
     #[test]

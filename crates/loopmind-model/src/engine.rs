@@ -18,7 +18,7 @@ static INIT_RNG: Mutex<()> = Mutex::new(());
 use burn::module::{Module, ModuleMapper, ModuleVisitor, Param};
 use burn::optim::{AdamWConfig, GradientsAccumulator, GradientsParams};
 use burn::tensor::activation::log_sigmoid;
-use burn::tensor::{DType, Device, Tensor};
+use burn::tensor::{DType, Device, Int, Tensor};
 use loopmind_data::{PretrainBatch, SftBatch};
 
 use crate::batches::{pretrain_batch, sft_batch};
@@ -281,6 +281,14 @@ impl PretrainEngine {
         self.rng = TrainRng::from_state(state);
     }
 
+    /// One pretrain microbatch: shifted cross-entropy plus the balance loss.
+    ///
+    /// With [`LoopMindConfig::deep_supervision`] on, the backward loss also carries that
+    /// weight times the cross-entropy of the earlier-pass logits. A row whose sampled
+    /// loop count left no earlier pass adds nothing, so the extra term is a mean over
+    /// the whole batch, like the main loss. The returned `loss` stays the main loss
+    /// (cross-entropy plus balance loss) so logs compare across runs with and without
+    /// the option.
     pub fn accumulate(&mut self, batch: &PretrainBatch) -> Result<MicroStats, String> {
         if batch.seq_len < 2 {
             return Err("a packed sequence needs at least 2 tokens".into());
@@ -288,11 +296,29 @@ impl PretrainEngine {
         let tokens = pretrain_batch(batch, &self.device);
         let mut rng = self.rng.clone();
         let model = self.model.as_ref().expect("model is loaded");
+        let deep_weight = model.config.deep_supervision as f32;
         let out = model.forward_sampled(tokens.clone(), &mut rng);
         self.rng = rng;
         let aux = out.aux_loss.clone();
-        let loss = shifted_token_cross_entropy(out.logits, tokens) + aux.clone();
-        let [loss_value, aux_value] = read_pair(&loss, &aux);
+        let loss = shifted_token_cross_entropy(out.logits, tokens.clone()) + aux.clone();
+        let earlier = out.earlier.map(|earlier| {
+            let share = earlier.rows.len() as f32 / batch.batch as f32;
+            let targets = select_rows(&tokens, &earlier.rows);
+            shifted_token_cross_entropy(earlier.logits, targets).mul_scalar(deep_weight * share)
+        });
+        let (loss, loss_value, aux_value) = match earlier {
+            None => {
+                let [loss_value, aux_value] = read_pair(&loss, &aux);
+                (loss, loss_value, aux_value)
+            }
+            Some(earlier) => {
+                let values = read_values(&[&loss, &aux, &earlier]);
+                if !values[2].is_finite() {
+                    return Err("pretrain earlier-pass loss is not finite".into());
+                }
+                (loss + earlier, values[0], values[1])
+            }
+        };
         if !loss_value.is_finite() {
             return Err("pretrain loss is not finite".into());
         }
@@ -311,6 +337,11 @@ impl PretrainEngine {
     /// The driver sets `token_scale` to one over the step's supervised targets and
     /// `aux_scale` to one over its rows, then calls [`PretrainEngine::apply_summed`], so a
     /// step is the token-mean loss over every supervised target in it.
+    ///
+    /// With [`LoopMindConfig::deep_supervision`] on, the backward loss also carries
+    /// `token_scale * deep_supervision *` the masked NLL sum of the earlier-pass logits,
+    /// over the rows that have them. The returned `nll_sum` stays the main loss so logs
+    /// compare across runs with and without the option.
     pub fn accumulate_sft(
         &mut self,
         batch: &SftBatch,
@@ -324,15 +355,39 @@ impl PretrainEngine {
         let (tokens, mask) = sft_batch(batch, &self.device);
         let mut rng = self.rng.clone();
         let model = self.model.as_ref().expect("model is loaded");
+        let deep_weight = model.config.deep_supervision as f32;
         let out = model.forward_sampled(tokens.clone(), &mut rng);
         self.rng = rng;
         let aux = out.aux_loss.clone();
+        let earlier = out.earlier.map(|earlier| {
+            masked_shifted_nll_sum(
+                earlier.logits,
+                select_rows(&tokens, &earlier.rows),
+                select_rows(&mask, &earlier.rows),
+            )
+        });
         let nll = masked_shifted_nll_sum(out.logits, tokens, mask);
-        let [nll_value, aux_value] = read_pair(&nll, &aux);
+        let (nll_value, aux_value) = match &earlier {
+            None => {
+                let [nll_value, aux_value] = read_pair(&nll, &aux);
+                (nll_value, aux_value)
+            }
+            Some(earlier) => {
+                let values = read_values(&[&nll, &aux, earlier]);
+                if !values[2].is_finite() {
+                    return Err("sft earlier-pass loss is not finite".into());
+                }
+                (values[0], values[1])
+            }
+        };
         if !nll_value.is_finite() {
             return Err("sft loss is not finite".into());
         }
-        self.backward(nll.mul_scalar(token_scale) + aux.mul_scalar(aux_scale));
+        let mut loss = nll.mul_scalar(token_scale) + aux.mul_scalar(aux_scale);
+        if let Some(earlier) = earlier {
+            loss = loss + earlier.mul_scalar(token_scale * deep_weight);
+        }
+        self.backward(loss);
         Ok(SftStats {
             nll_sum: nll_value,
             targets,
@@ -933,6 +988,16 @@ fn grad_norm(model: &LoopMind, grads: &GradientsParams) -> f32 {
         .sqrt()
 }
 
+/// The given batch rows of `[batch, seq]` ids, in the order listed.
+fn select_rows(tensor: &Tensor<2, Int>, rows: &[usize]) -> Tensor<2, Int> {
+    Tensor::cat(
+        rows.iter()
+            .map(|row| tensor.clone().narrow(0, *row, 1))
+            .collect(),
+        0,
+    )
+}
+
 /// Scalars in one device read.
 fn read_values(values: &[&Tensor<1>]) -> Vec<f32> {
     Tensor::cat(
@@ -1214,5 +1279,306 @@ mod tests {
             .try_into_vec::<f32>()
             .unwrap();
         assert!(grad.iter().all(|entry| entry.is_finite()));
+    }
+
+    fn tiny_engine(config: &LoopMindConfig) -> PretrainEngine {
+        PretrainEngine::new(config, 9, EngineDevice::Cpu, settings(), Precision::F32).unwrap()
+    }
+
+    /// A second engine for `config` with `source`'s weights and generator state. Two
+    /// engines built from one seed can differ in a test binary: Burn draws a parameter
+    /// on its first use, which is after the engine's seeded build returns, and another
+    /// test can reseed the process-wide generator in between.
+    fn twin_engine(config: &LoopMindConfig, source: &PretrainEngine) -> PretrainEngine {
+        let mut twin = tiny_engine(config);
+        twin.import_weights(&source.export_weights().unwrap())
+            .unwrap();
+        twin.set_rng_state(source.rng_state());
+        twin
+    }
+
+    fn pretrain_rows() -> PretrainBatch {
+        PretrainBatch {
+            tokens: (0..36).map(|index| (index * 37 % 120) as u16 + 1).collect(),
+            batch: 3,
+            seq_len: 12,
+        }
+    }
+
+    fn sft_rows() -> SftBatch {
+        use loopmind_data::SftRow;
+        SftBatch::from_rows(
+            &[
+                SftRow {
+                    tokens: vec![1, 2, 3, 4, 5, 6, 7],
+                    mask: vec![0, 0, 1, 1, 1, 1, 1],
+                },
+                SftRow {
+                    tokens: vec![1, 2, 6, 7, 8],
+                    mask: vec![0, 0, 1, 1, 1],
+                },
+            ],
+            0,
+            1,
+        )
+    }
+
+    /// A few optimizer steps of pretraining, then of SFT, on one repeated batch. The loss
+    /// at a fixed loop count must stay finite and come down in both.
+    fn train_a_few_steps(config: LoopMindConfig) {
+        let batch = pretrain_rows();
+        let sft = sft_rows();
+        let mut engine = tiny_engine(&config);
+        let before = engine.validate(&batch, 3).unwrap();
+        assert!(before.is_finite());
+        for step in 0..4 {
+            let stats = engine.accumulate(&batch).unwrap();
+            assert!(stats.loss.is_finite(), "step {step}");
+            assert!(stats.aux.is_finite(), "step {step}");
+            assert_eq!(stats.loops.len(), batch.batch);
+            assert_eq!(stats.expert_slots.len(), config.n_core_layers);
+            for layer in &stats.expert_slots {
+                let total: f32 = layer.iter().sum();
+                assert!((total - 1.0).abs() < 1e-4, "shares sum to {total}");
+            }
+            let applied = engine.apply(1.0e-2).unwrap();
+            assert!(
+                applied.grad_norm.is_finite() && applied.grad_norm > 0.0,
+                "step {step}: gradient norm {}",
+                applied.grad_norm
+            );
+        }
+        let after = engine.validate(&batch, 3).unwrap();
+        assert!(
+            after < before,
+            "pretrain loss went from {before} to {after}"
+        );
+
+        let (nll_before, targets) = engine.validate_sft(&sft, 3).unwrap();
+        for step in 0..4 {
+            let stats = engine
+                .accumulate_sft(&sft, 1.0 / targets as f32, 1.0 / sft.batch as f32)
+                .unwrap();
+            assert!(stats.nll_sum.is_finite(), "sft step {step}");
+            assert_eq!(stats.targets, targets);
+            let applied = engine.apply_summed(1.0e-2).unwrap();
+            assert!(applied.grad_norm.is_finite() && applied.grad_norm > 0.0);
+        }
+        let (nll_after, _) = engine.validate_sft(&sft, 3).unwrap();
+        assert!(
+            nll_after < nll_before,
+            "sft loss went from {nll_before} to {nll_after}"
+        );
+    }
+
+    #[test]
+    fn the_engine_trains_without_injection() {
+        train_a_few_steps(LoopMindConfig {
+            inject: "none".into(),
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    #[test]
+    fn the_engine_trains_with_a_residual_scale() {
+        train_a_few_steps(LoopMindConfig {
+            residual_scale: 0.5,
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    #[test]
+    fn the_engine_trains_with_soft_routing() {
+        train_a_few_steps(LoopMindConfig {
+            routing: "soft".into(),
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    #[test]
+    fn the_engine_trains_with_sampled_top_k_routing() {
+        train_a_few_steps(LoopMindConfig {
+            routing: "sampled-top-k".into(),
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    #[test]
+    fn the_engine_trains_with_deep_supervision() {
+        train_a_few_steps(LoopMindConfig {
+            deep_supervision: 0.5,
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    #[test]
+    fn the_engine_trains_with_the_mean_balance_loss() {
+        train_a_few_steps(LoopMindConfig {
+            balance_over_passes: "mean".into(),
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    /// Fixed loops put the whole micro-batch in one forward.
+    #[test]
+    fn the_engine_trains_with_every_variant_and_one_forward_per_micro_batch() {
+        train_a_few_steps(LoopMindConfig {
+            inject: "none".into(),
+            residual_scale: 0.5,
+            routing: "sampled-top-k".into(),
+            router_noise: 0.5,
+            deep_supervision: 0.5,
+            balance_over_passes: "mean".into(),
+            fixed_loops: true,
+            loop_count_mean: 2.0,
+            ..LoopMindConfig::tiny()
+        });
+    }
+
+    /// The stats keep the main loss, and the extra term reaches the optimizer step.
+    #[test]
+    fn deep_supervision_reports_the_main_loss_and_changes_the_step() {
+        // Fixed loops: every row runs 3 passes and no loop count is drawn, so engines with
+        // and without the option run the same main forward on the same weights.
+        let plain = LoopMindConfig {
+            fixed_loops: true,
+            loop_count_mean: 3.0,
+            ..LoopMindConfig::tiny()
+        };
+        let deep = LoopMindConfig {
+            deep_supervision: 0.5,
+            ..plain.clone()
+        };
+        let batch = pretrain_rows();
+        let mut without = tiny_engine(&plain);
+        let mut with = twin_engine(&deep, &without);
+        let left = without.accumulate(&batch).unwrap();
+        let right = with.accumulate(&batch).unwrap();
+        assert_eq!(left.loss, right.loss);
+        assert_eq!(left.aux, right.aux);
+        let left = without.apply(1.0e-2).unwrap();
+        let right = with.apply(1.0e-2).unwrap();
+        assert!(
+            (left.grad_norm - right.grad_norm).abs() > 1e-4,
+            "the earlier-pass loss left the gradient norm at {}",
+            left.grad_norm
+        );
+
+        let sft = sft_rows();
+        let targets = sft.supervised_targets() as f32;
+        let mut without = tiny_engine(&plain);
+        let mut with = twin_engine(&deep, &without);
+        let left = without.accumulate_sft(&sft, 1.0 / targets, 0.5).unwrap();
+        let right = with.accumulate_sft(&sft, 1.0 / targets, 0.5).unwrap();
+        assert_eq!(left.nll_sum, right.nll_sum);
+        assert_eq!(left.aux, right.aux);
+        let left = without.apply_summed(1.0e-2).unwrap();
+        let right = with.apply_summed(1.0e-2).unwrap();
+        assert!((left.grad_norm - right.grad_norm).abs() > 1e-4);
+
+        // One loop per row leaves no earlier pass: the option then changes nothing.
+        let single = LoopMindConfig {
+            loop_count_mean: 1.0,
+            ..plain
+        };
+        let single_deep = LoopMindConfig {
+            deep_supervision: 0.5,
+            ..single.clone()
+        };
+        let mut without = tiny_engine(&single);
+        let mut with = twin_engine(&single_deep, &without);
+        assert_eq!(
+            without.accumulate(&batch).unwrap().loss,
+            with.accumulate(&batch).unwrap().loss
+        );
+        assert_eq!(
+            without.apply(1.0e-2).unwrap().grad_norm,
+            with.apply(1.0e-2).unwrap().grad_norm
+        );
+        assert_eq!(without.rng_state(), with.rng_state());
+    }
+
+    /// Routing noise belongs to training steps. Validation, scoring, and generation
+    /// route as top-k, and a training run repeats for a seed.
+    #[test]
+    fn sampled_top_k_is_noisy_only_in_training_and_repeats_for_a_seed() {
+        let top_k = LoopMindConfig::tiny();
+        let sampled = LoopMindConfig {
+            routing: "sampled-top-k".into(),
+            router_noise: 4.0,
+            ..top_k.clone()
+        };
+        let batch = pretrain_rows();
+        let sft = sft_rows();
+        let mut reference = tiny_engine(&top_k);
+        let mut engine = twin_engine(&sampled, &reference);
+        let mut twin = twin_engine(&sampled, &reference);
+
+        // Both engines hold the same weights.
+        let state = engine.rng_state();
+        assert_eq!(
+            engine.validate(&batch, 3).unwrap(),
+            reference.validate(&batch, 3).unwrap()
+        );
+        assert_eq!(
+            engine.validate_sft(&sft, 3).unwrap(),
+            reference.validate_sft(&sft, 3).unwrap()
+        );
+        assert_eq!(
+            engine.score_rows(&sft, 3).unwrap(),
+            reference.score_rows(&sft, 3).unwrap()
+        );
+        assert_eq!(
+            engine.nll_rows(&sft, 3).unwrap(),
+            reference.nll_rows(&sft, 3).unwrap()
+        );
+        assert_eq!(
+            engine.expert_slots(&sft, 3),
+            reference.expert_slots(&sft, 3)
+        );
+        assert_eq!(
+            engine.next_token_logits(&[1, 5, 9, 2], 3).unwrap(),
+            reference.next_token_logits(&[1, 5, 9, 2], 3).unwrap()
+        );
+        assert_eq!(
+            engine.greedy(vec![1, 5, 9, 2], 3, 6, 0),
+            reference.greedy(vec![1, 5, 9, 2], 3, 6, 0)
+        );
+        assert_eq!(
+            engine.rng_state(),
+            state,
+            "inference drew from the generator"
+        );
+
+        // A training step routes with noise, so its loss differs from top-k's.
+        let noisy = engine.accumulate(&batch).unwrap();
+        let plain = reference.accumulate(&batch).unwrap();
+        assert_eq!(noisy.loops[0], plain.loops[0]);
+        assert!((noisy.loss - plain.loss).abs() > 1e-6);
+        assert_ne!(engine.rng_state(), reference.rng_state());
+        engine.apply(1.0e-2).unwrap();
+
+        // A second engine with the same weights and generator state repeats the run step
+        // for step. So does one that picks the generator up from a saved state, as a
+        // resumed run does.
+        let first = twin.accumulate(&batch).unwrap();
+        assert_eq!(first.loss, noisy.loss);
+        assert_eq!(first.expert_slots, noisy.expert_slots);
+        twin.apply(1.0e-2).unwrap();
+        let saved = engine.rng_state();
+        assert_eq!(twin.rng_state(), saved);
+        twin.set_rng_state(0x1234_5678_9ABC_DEF0);
+        twin.set_rng_state(saved);
+        for _ in 0..3 {
+            let left = engine.accumulate(&batch).unwrap();
+            let right = twin.accumulate(&batch).unwrap();
+            assert_eq!(left.loss, right.loss);
+            assert_eq!(left.loops, right.loops);
+            assert_eq!(
+                engine.apply(1.0e-2).unwrap().grad_norm,
+                twin.apply(1.0e-2).unwrap().grad_norm
+            );
+        }
+        assert_eq!(engine.rng_state(), twin.rng_state());
     }
 }

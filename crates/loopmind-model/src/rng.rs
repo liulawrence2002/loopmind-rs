@@ -1,4 +1,5 @@
-//! Loop-count sampler. Training draws one count per sequence.
+//! Training's random draws: one loop count per sequence, and the routing noise and
+//! earlier-pass choice of the optional training variants.
 
 /// Tiny xorshift generator so training does not take a random-number dependency.
 #[derive(Debug, Clone)]
@@ -57,6 +58,19 @@ impl TrainRng {
     /// Uniform draw in `(0, 1)`.
     pub fn uniform(&mut self) -> f64 {
         self.next_unit()
+    }
+
+    /// Standard Gumbel draw, `-ln(-ln(u))`. Adding one to each log-probability and taking
+    /// the k largest samples k items without replacement in proportion to the
+    /// probabilities, which is how `"sampled-top-k"` routing picks experts.
+    pub fn gumbel(&mut self) -> f64 {
+        -(-self.next_unit().ln()).ln()
+    }
+
+    /// Uniform index in `0..count`.
+    pub fn below(&mut self, count: usize) -> usize {
+        assert!(count >= 1, "below needs a non-empty range");
+        ((self.next_unit() * count as f64) as usize).min(count - 1)
     }
 
     fn next_unit(&mut self) -> f64 {
