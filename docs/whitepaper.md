@@ -387,14 +387,19 @@ cargo build --release -p loopmind --features cuda
 ./target/release/loopmind prepare-pretrain --config configs/whitepaper/data-mix50m.toml
 ./target/release/loopmind prepare-pretrain --config configs/data-500m.toml
 ./target/release/loopmind prepare-sft --config configs/whitepaper/data-sft.toml
+./target/release/loopmind prepare-sft --config configs/whitepaper/data-sft-quick.toml
 python python/fetch_benchmarks.py --out data/bench
+mkdir -p data/bench-quick && cp evals/quick.jsonl data/bench-quick/quick.jsonl
 setsid nohup scripts/whitepaper.sh > /dev/null 2>&1 &
-cat runs/whitepaper/STATUS
+scripts/thermal_guard.sh start     # only if CPU jobs run beside training
+python3 scripts/status.py          # where it is, and the results so far
 ```
 
-The pipeline resumes where it stopped when run again. After a laptop suspend, CUDA fails until the NVIDIA driver is reloaded (`sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm`) or the machine reboots. While CUDA is down, the pipeline waits, checking every 5 minutes.
+Data preparation needs Python with `datasets` installed and downloads from Hugging Face at pinned revisions ([data.md](data.md)).
 
-Every run's metrics are in `runs/<run>/metrics.jsonl`. Benchmarks are in `runs/bench/<stage>.json`, and the results tables in `runs/whitepaper/results.md`.
+The pipeline resumes where it stopped when run again; a training run restarts from its last checkpoint, every 250 steps at 50M tokens. To stop everything cleanly, for a reboot for example, use `scripts/pause_all.sh`, and `scripts/resume_all.sh` afterwards. After a laptop suspend, CUDA can fail until the NVIDIA driver is reloaded (`sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm`, after stopping any other program that holds the GPU) or the machine reboots. While CUDA is down, the pipeline waits, checking every 5 minutes.
+
+The choices the rules made are in `runs/whitepaper/choices.env`, and `scripts/test_whitepaper_select.py` checks the rules themselves against made-up results. Every run's metrics are in `runs/<run>/metrics.jsonl`. Benchmarks and held-out losses are in `runs/bench/`, and the results tables and figures in `runs/whitepaper/results.md`, with the figures copied to `docs/figures/`.
 
 ## References
 
