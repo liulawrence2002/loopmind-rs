@@ -33,8 +33,8 @@ pub use schedule::learning_rate;
 pub use sft::sft;
 pub use study::{
     attribute, attribution_markdown, perturb, perturb_markdown, tune, tune_markdown, write_study,
-    AttributionReport, EditScope, PerturbOptions, PerturbReport, Perturbation, StudyOptions,
-    TuneOptions, TuneReport,
+    AttributionReport, EditScope, EsOptions, PerturbOptions, PerturbReport, Perturbation,
+    StudyOptions, TuneOptions, TuneReport,
 };
 
 /// Milestone that owns the pretrain loop.

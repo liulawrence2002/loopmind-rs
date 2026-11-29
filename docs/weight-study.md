@@ -1,6 +1,6 @@
 # Weight study: which weights carry an answer, and what changing them does
 
-*First iteration, 2026-11-28. Results so far are for one model. More runs are queued and this page will be updated.*
+*First iteration, 2026-11-28. Results are for two 10M-parameter models trained on 50M tokens. More runs are queued and this page will be updated.*
 
 This is groundwork for alignment tuning of small models: changing what a model does by changing its weights directly, on purpose, and knowing what else moved. Before that can be done responsibly, four things have to be measurable:
 
@@ -200,6 +200,43 @@ What the comparison shows:
 
 **A flaw in this comparison, and its fix.** The four methods took steps of the same *size*, but the same size is not the same *force*. A step along the full gradient was predicted to gain 7.6; a step of the same size confined to a random 1% of weights was predicted to gain 0.76. So "all weights" was effectively taking steps ten times as aggressive, and much of its instability and damage may be step size, not which weights were touched. The next run gives every method the same predicted gain per round, which is the fair comparison. A run with a third of the step size, and a split of items that does not follow file order, is already under way.
 
+## 6. The looped model
+
+The same attribution and perturbation runs on `runs/wp-loop4`, LoopMind at 4 loops (53.9% of the same 670 items right).
+
+**Routing gets worse, as expected.** In a looped model every pass routes again, so anything that changes the state on one pass can change the routing on the next.
+
+| Part shrunk by 1% | Items with a routing change: no loop | 4 loops |
+| --- | ---: | ---: |
+| Prelude: feed-forward | 100% | 100% |
+| Prelude: attention | 80% | 99.7% |
+| Core layer 1: experts | 41% | 100% |
+| Core layer 2: experts | **0%** | **100%** |
+| Core layer 2: attention | 46% | 100% |
+| Core layer 2: router | 0% | 19% |
+| Coda: feed-forward | 0% | 0% |
+| Coda: attention | 0% | 0% |
+
+- In the model without a loop, the last core layer's experts sit after the final routing decision and can be edited safely. With a loop they feed the next pass's routers, and a 1% change reroutes every item.
+- **In the looped model, only the coda is safe to edit by gradient.** That is 8% of the weights.
+- Across parts, the gradient's prediction of a 10% shrink correlates 0.74 with the measured effect without the loop and 0.21 with it.
+
+This may bear on the main comparison in the [whitepaper](whitepaper.md), where the looped model trains to a worse loss than the same model run once. Training is also a sequence of small gradient-guided edits. If each one reroutes tokens in ways the gradient cannot see, and a loop multiplies the routing decisions, the looped model is training on a rougher surface. That is a hypothesis this study suggests, not something it has shown.
+
+**Everything else replicates.** The precision, small-weight, bit-flip, and sampling results on the looped model match the no-loop model closely:
+
+| Change | Rise in held-out loss: no loop | 4 loops | Same token, standard sampler: no loop | 4 loops | Same token, noise sampler: no loop | 4 loops |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keep 8 mantissa bits | 0.000 | 0.001 | 86% | 84% | 100% | 100% |
+| 8-bit weights | 0.000 | 0.000 | 75% | 77% | 98% | 98% |
+| Zero the smallest 10% | 0.008 | 0.008 | 60% | 61% | 92% | 93% |
+| Zero a random 10% | 1.002 | 0.864 | 19% | 19% | 42% | 45% |
+| 4-bit weights | 0.203 | 0.170 | 40% | 38% | 67% | 68% |
+| Signs only | 3.372 | 3.706 | 1% | 0% | 12% | 10% |
+| Flip the top exponent bit in ~10 weights | 1.433 | 2.546 | 29% | 20% | 55% | 42% |
+
+Two models trained separately agreeing this closely makes those findings much more likely to be properties of the architecture and size, not accidents of one run.
+
 ## What this suggests for alignment tuning
 
 These are working conclusions from one weak model. Each needs to be re-tested on the 500M-token models.
@@ -213,7 +250,7 @@ These are working conclusions from one weak model. Each needs to be re-tested on
 
 ## Limits
 
-- **One model, and a weak one.** 53.7% on the test items. On a model this close to chance, "right" and "wrong" answers are often near-ties.
+- **Two models, both weak.** About 54% on the test items. On models this close to chance, "right" and "wrong" answers are often near-ties.
 - **One kind of behavior.** Grammatical preference between two sentences. Nothing here has been tested on question answering or instruction following.
 - **Gradient × weight is a first-order measure.** Section 2 shows exactly where it fails.
 - **Routing changes are counted per item.** "At least one token rerouted" saturates at 100% quickly. The next runs count the share of routing decisions that changed.
@@ -234,7 +271,7 @@ The code is in [`crates/loopmind-train/src/study.rs`](../crates/loopmind-train/s
 ## Next iterations
 
 1. Repeat the four-way edit comparison with every method given the same predicted gain per round, and at a smaller step.
-2. Run all three steps on the looped model at 4 loops. Routing happens on every pass there, so the discontinuity should be worse.
-3. Test whether the instability is the routing: edit with the routing frozen to the unedited model's choices and see if the predictions hold.
+2. Run the edit comparison on the looped model, where only the coda is safe to edit.
+3. Test whether the instability is the routing: edit with the routing frozen to the unedited model's choices and see if the predictions hold. Separately, edit without gradients at all: [es-notes.md](es-notes.md) describes evolution strategies and a first run, including edits to the routers alone.
 4. Repeat on the 500M-token models, where far more answers are confidently right.
 5. Move from grammar to answers: the same tools on question-and-answer pairs from the SFT models.

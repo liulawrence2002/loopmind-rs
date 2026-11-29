@@ -23,7 +23,7 @@ flowchart TB
     fnorm --> logits["Logits, tied head"]
 ```
 
-[docs/architecture.md](docs/architecture.md) explains every design choice in plain language, with diagrams. [docs/next-steps.md](docs/next-steps.md) sets out what to do if the looped design does not pay off. [docs/weight-study.md](docs/weight-study.md) studies which weights carry the model's answers and what editing them does.
+[docs/architecture.md](docs/architecture.md) explains every design choice in plain language, with diagrams. [docs/next-steps.md](docs/next-steps.md) sets out what to do if the looped design does not pay off. [docs/weight-study.md](docs/weight-study.md) studies which weights carry the model's answers and what editing them does. [docs/es-notes.md](docs/es-notes.md) has notes on training without gradients (evolution strategies) and a first experiment with it.
 
 One unique stack is four pre-norm transformer layers:
 
