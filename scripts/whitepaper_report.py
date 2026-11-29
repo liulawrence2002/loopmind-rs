@@ -316,7 +316,8 @@ def main() -> None:
         [("Second seed of the no-recurrence model", "wp-noloop-s7"),
          ("The base alone (control)", "wp-r2-base"),
          ("Top-8 experts", "wp-r2-w8"),
-         ("Top-8 experts, no loop", "wp-r2-w8-noloop")]
+         ("Top-8 experts, no loop", "wp-r2-w8-noloop"),
+         ("Top-8 experts, as revised after the control", "wp-r2b-w8")]
         + [(label, f"wp-r2-{name}") for label, name in later]
         + [(f"{label}, as revised after the control", f"wp-r2b-{name}") for label, name in later]
         + [("Chosen combination", "wp-r2-combo")])
