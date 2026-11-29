@@ -32,6 +32,8 @@ for latest in pathlib.Path("runs").glob("*/latest.json"):
         print(f"WARNING: {latest} is damaged and no whole checkpoint was found")
 PY
 
+rm -f runs/PAUSED
+
 if ! nvidia-smi > /dev/null 2>&1; then
   echo "WARNING: nvidia-smi fails. The pipeline will wait for the GPU and retry every 5 minutes."
 fi

@@ -116,6 +116,9 @@ def training_progress(run: Path) -> str:
 
 def pipeline() -> None:
     print("== Whitepaper pipeline ==")
+    paused = ROOT / "runs" / "PAUSED"
+    if paused.exists():
+        print(f"PAUSED ON PURPOSE: {paused.read_text().strip()}. Start again with scripts/resume_all.sh; do not restart parts by hand.")
     running = processes(r"^bash scripts/whitepaper.sh")
     status = (WP / "STATUS").read_text().strip() if (WP / "STATUS").exists() else "no STATUS file"
     print(("running" if running else "NOT RUNNING") + f": {status}")
