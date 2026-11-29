@@ -13,3 +13,4 @@
 /data/
 /runs/
 /target-study
+__pycache__/
