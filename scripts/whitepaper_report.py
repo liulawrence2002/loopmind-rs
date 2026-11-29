@@ -194,6 +194,44 @@ def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=
     path.write_text("\n".join(out) + "\n")
 
 
+def easy_after_sft(models: list[tuple[str, str]]) -> list[str]:
+    """The easy-question set after SFT: likelihood in plain and chat format, and the
+    answers the model generates in chat format, each at its best loop count."""
+    rows = []
+    for label, stage in models:
+        plain = read_json(BENCH / f"quick-{stage}.json")
+        chat = read_json(BENCH / f"quick-chat-{stage}.json")
+        if not (plain or chat):
+            continue
+        cells = []
+        for report in (plain, chat):
+            if report:
+                scores = report["tasks"]["quick"]
+                key = max(scores, key=lambda k: scores[k]["acc"])
+                cells.append(f"{pct(scores[key]['acc'])} (r = {loops_of(key)})")
+            else:
+                cells.append("")
+        generated = {key: score["generated"] for key, score in (chat or {"tasks": {"quick": {}}})["tasks"]["quick"].items()
+                     if score.get("generated")}
+        if generated:
+            key = max(generated, key=lambda k: generated[k]["said"])
+            answers = generated[key]
+            cells += [f"{pct(answers['said'])} (r = {loops_of(key)})", pct(answers["stopped"]),
+                      pct(answers["repeated"]), f"{answers['mean_tokens']:.1f}"]
+        else:
+            cells += ["", "", "", ""]
+        rows.append(f"| {label} | " + " | ".join(cells) + " |")
+    if not rows:
+        return []
+    return ["", "### Easy questions after SFT", "",
+            "400 four-choice questions (evals/quick.jsonl). *Likelihood* is the share where the correct choice is "
+            "the most likely of the four (chance 25%), in the plain layout and in the chat template. *Says it* is "
+            "the share of greedy answers of at most 32 tokens that name the correct choice before any other; it has "
+            "no chance level. *Stops* and *repeats* describe those answers at the same loop count.", "",
+            "| Model | Likelihood, plain | Likelihood, chat | Says it | Stops | Repeats | Mean tokens |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"] + rows
+
+
 def main() -> None:
     WP.mkdir(parents=True, exist_ok=True)
     picked = choices()
@@ -429,7 +467,10 @@ def main() -> None:
                 "| Model | Seed 42 | Seed 7 | Difference | BLiMP, seed 42 / 7 |",
                 "| --- | ---: | ---: | ---: | ---: |"] + seed_rows + [""]
 
-    sft = [("LoopMind + SFT", "wp-sft-loop"), ("No recurrence + SFT", "wp-sft-noloop")]
+    sft = [("Looped model, quick-question mix", "wp-sftq-loop"),
+           ("Its twin, quick-question mix", "wp-sftq-noloop"),
+           ("Looped model, general chat mix", "wp-sft-loop"),
+           ("Its twin, general chat mix", "wp-sft-noloop")]
     sft_rows = []
     for label, stage in sft:
         evaluation = read_json(ROOT / "runs" / "eval" / f"{stage}.json")
@@ -449,6 +490,7 @@ def main() -> None:
                 key, value = best(bench)
                 mean = f"{pct(value)} (r = {loops_of(key)})"
             out.append(f"| {label} | {loss} | {macro} | {mean} |")
+        out += easy_after_sft(sft)
         for label, evaluation, _ in sft_rows:
             if evaluation and evaluation.get("smoke"):
                 out += ["", f"### {label}: chat samples", ""]
