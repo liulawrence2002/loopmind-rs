@@ -355,7 +355,7 @@ Two models trained separately agreeing this closely makes those findings much mo
 | Flip the top exponent bit in ~10 weights | 1.236 | 25% | 52% | 15.7% |
 
 - Every row is within a few points of the two earlier models. The only visible difference is that zeroing the smallest 10% of weights costs 0.002 here against 0.008.
-- This report also counts routing decisions, which the earlier two did not. **Changes that leave the loss alone still move the routing.** 8-bit weights change 2.2% of all expert choices and zeroing the smallest 10% changes 7.0%, with no loss to show for it. So a routing flip is usually harmless on its own: many expert pairs are near substitutes for a given token. That fits Section 2, where a flip makes the gradient's prediction wrong without necessarily making the model worse.
+- This report also counts routing decisions, which the earlier two did not. **Changes that leave the loss alone still move the routing.** 8-bit weights change 2.2% of all expert choices and zeroing the smallest 10% changes 7.0%, with no loss to show for it. So a routing flip is usually harmless on its own. A likely reading, not tested here, is that many expert pairs are near substitutes for a given token. That fits Section 2, where a flip makes the gradient's prediction wrong without necessarily making the model worse.
 - The standard sampler diverges under changes the routing barely notices: 86% same-token agreement at 0.4% of routing decisions changed. Its sensitivity comes from the sampler, not from routing.
 
 ## What this suggests for alignment tuning
