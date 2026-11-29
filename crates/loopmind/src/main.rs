@@ -259,7 +259,7 @@ enum Command {
         #[arg(long, default_value_t = 6)]
         rounds: usize,
         /// Each round's change, as a fraction of the weight matrices' norm.
-        #[arg(long, default_value_t = 0.003)]
+        #[arg(long, default_value_t = 0.001)]
         step: f64,
     },
     /// Held-out next-token loss of a checkpoint over a packed validation split, at each
