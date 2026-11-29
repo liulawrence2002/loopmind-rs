@@ -337,7 +337,7 @@ These are working conclusions from two weak models. Each needs to be re-tested o
 3. **Measure three things beyond the target:** unseen examples of the same behavior (did it generalize, or memorize?), unrelated behaviors, and general loss.
 4. **Never judge an edit by re-sampling with the same seed.** Compare distributions, or use shared-noise sampling.
 5. **Behaviors are not stored in a few weights.** Importance is spread over a third of the model. Editing "the weights responsible" means editing a great many.
-6. **Report the answer's own probability, not only the margin.** A margin can widen while the correct answer becomes *less* likely, if the wrong answer falls faster. The published work on preference tuning names this failure, and the edit runs here have not yet checked for it.
+6. **Report the answer's own probability, not only the margin.** A margin can widen while the correct answer becomes *less* likely, if the wrong answer falls faster. The published work on preference tuning names this failure. The edit runs now report the correct answer's log-probability beside the margin. A first small check (two rounds, about 30 edited items) showed the pattern: the margin rose by 2.8 while the correct answer's log-probability rose by 0.14, and on unseen items it fell by 0.6 even as accuracy rose. So these edits work mostly by suppressing the wrong answer. Full-size runs with this column are the next step before drawing on it.
 7. **Precision is a free variable; structure is not.** These models tolerate heavy rounding of their weights. That leaves room for storing or shipping them compactly, and it means low-order bits cannot be relied on to carry anything.
 
 ## Limits
