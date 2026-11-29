@@ -357,8 +357,22 @@ The same attribution and perturbation runs on `runs/wp-loop4`, LoopMind at 4 loo
 
 - Run once, the last core layer's experts sit after the last routing decision, so a change there reroutes nothing, as in the plain no-loop model. Looped, the same weights feed the next pass's routers and reroute 90% of items.
 - Run once, every part where routing never changes has a gradient prediction that fits each item exactly (fit 1.00). That holds for the coda in both models.
-- When routing does flip, the gap between predicted and measured change is about the same in the two models (0.25 against 0.22 for the prelude's feed-forward). What the loop adds is how often it flips, not how much each flip costs.
+- When routing does flip, the gap between predicted and measured change is about the same in the two models (0.25 against 0.22 for the prelude's feed-forward). What the loop adds is how many routing decisions a change can reach, not how much each flip costs.
 - The two spread their importance across the model almost identically: the prelude 37% run once against 35% looped, the core's experts 26% against 28%, the coda 13% against 13%. Looping changes how fragile the routing is, not where the answer is carried.
+
+**Perturbing every weight at once gives a different picture.** The twin also went through the perturbation runs. When all weights change together, the share of routing decisions that change is about the same with and without the loop:
+
+| Change to every weight | Routing decisions changed: run once | looped | Same token, standard sampler: run once | looped |
+| --- | ---: | ---: | ---: | ---: |
+| Keep 8 mantissa bits | 0.3% | 0.4% | 87% | 86% |
+| 8-bit weights | 1.8% | 2.2% | 76% | 76% |
+| Zero the smallest 10% | 5.8% | 7.0% | 63% | 64% |
+| 4-bit weights | 21.0% | 21.1% | 38% | 40% |
+| Signs only | 71.8% | 63.9% | 0.3% | 1.2% |
+
+- Each routing decision is about as fragile in both models. What differs is reach. Run once, a change after the last router cannot reach any routing decision. Looped, every part of the core feeds a later pass's routers, so a change anywhere reaches some of them. Each item also has four times as many decisions that could flip.
+- So "the loop makes routing fragile" is better put as "the loop leaves no part of the core downstream of every routing decision". That is why only the coda can be edited predictably in a looped model.
+- Everything else about weight changes matches between the two, as it did across the three earlier models: precision down to 8 bits and the smallest 10% of weights are nearly free, signs alone destroy the model, and the standard sampler diverges far more than the distributions do.
 
 This may bear on the main comparison in the [whitepaper](whitepaper.md), where the looped model trains to a worse loss than the same model run once. Training is also a sequence of small gradient-guided edits. If each one reroutes tokens in ways the gradient cannot see, and a loop multiplies the routing decisions, the looped model is training on a rougher surface. That is a hypothesis this study suggests, not something it has shown.
 
