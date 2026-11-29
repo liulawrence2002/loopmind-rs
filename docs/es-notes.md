@@ -129,7 +129,21 @@ The no-loop 50M model, 32 mirrored pairs (64 scored copies) per round, six round
 - **The routers are the one place it moved.** Evolving only the 16,384 router weights gained three times the margin of evolving everything, while changing 0.2% of the weights. The gradient predicted no gain at all from those steps (and for some rounds pointed slightly the other way), yet margin rose in five rounds of six, with 8% of routing decisions changed. That is the pattern expected if the gain comes through routing choices, which the gradient cannot see. It is suggestive, not established: accuracy did not move beyond noise.
 - **Nothing was damaged.** Held-out loss did not change for any scope, because the steps were small and mostly in directions that do little.
 
-**What this run does and does not show.** It shows that the naive version works mechanically, that a tiny population is useless for broad edits, and that the routers are the right first target. It does not show that evolution can do something useful here. The next run, already queued, uses 64 pairs on the routers alone, four times the population, made affordable by scoring copies in parallel.
+**A second run on the routers, with twice the population.** 64 mirrored pairs (128 scored copies) per round, scored on four engines in parallel by the [lab crate](../supplementary/lab/README.md):
+
+| Round | Edited items right | Unseen items | Held-out loss | Gain in margin: gradient's prediction → measured |
+| ---: | ---: | ---: | ---: | --- |
+| 0 | 56.4% | 52.9% | 4.184 | – |
+| 1 | 57.6% | 54.8% | 4.184 | −0.000 → +0.073 |
+| 2 | 59.4% | 55.5% | 4.183 | +0.004 → +0.077 |
+| 3 | 59.4% | 56.1% | 4.183 | +0.001 → +0.035 |
+| 4 | 60.0% | 56.8% | 4.183 | +0.001 → −0.011 |
+| 5 | 59.4% | 57.4% | 4.184 | −0.001 → +0.027 |
+| 6 | 61.2% | 56.8% | 4.184 | −0.001 → +0.058 |
+
+The pattern of the first run repeated with a different population and different random draws: the margin rose in five rounds of six, by +0.26 in total, where the gradient predicted nothing. Accuracy on the edited items rose 4.8 points and on unseen items 3.9, with no change in held-out loss and 0.2% of the weights touched. Each accuracy change alone is at the edge of noise; the same direction twice, on both edited and unseen items, makes a real effect more likely than not. It is still small next to what the gradient does elsewhere in the model.
+
+**What these runs do and do not show.** They show that the naive version works mechanically, that a small population is useless for broad edits, and that evolving the routers improves answers a little through routing choices the gradient cannot see. They do not show that evolution is a practical way to tune this model. The step that would test that is a much larger population, which needs the batched forward pass below.
 
 ## How to do this properly here
 
