@@ -69,6 +69,21 @@ All four use the same tokenizer, data, optimizer, and schedule. They differ only
 
 [next-steps.md](next-steps.md) gives the reasoning behind each.
 
+**Round two.** A literature review ([notes](../supplementary/research/looped-moe-training.md)) and an independent review of the plan ([notes](../supplementary/research/strategy-review.md)) then proposed a second set of looped variants. Each starts from LoopMind plus whichever ablations the rules in [Section 4.6](#46-decision-rules) keep:
+
+| Variant | Change | Tests |
+| --- | --- | --- |
+| Top-8 | 8 of 32 experts active per token, not 2 | whether the core's active path is too narrow |
+| Top-8, no loop | the same model run once | what the loop adds at that width |
+| Soft | every expert weighted by its router probability; no hard cut | whether the routing discontinuity hurts training |
+| Sampled | in training, experts drawn in proportion to router probability (Gumbel top-k) | the same, keeping sparse inference |
+| Plain, 4 loops | top-8, no re-injection of the input, residual branches halved | the recipe published small looped models use |
+| Plain, 2 loops | the same at a fixed 2 loops with full backpropagation | the same, at the depth those papers use |
+| Deep supervision | top-8, plus a loss on one earlier pass | whether every pass needs its own training signal |
+| Averaged balance loss | top-8, balance penalty averaged over passes | an asymmetry found in review: the penalty was summed over passes, so the looped model carried four times the no-loop model's |
+
+All keep the looped core and the mixture of experts. Two models are named in the rest of the paper as "the looped model" and "its twin": the configuration these runs select, and the same model run once.
+
 ## 4. Setup
 
 ### 4.1 Pretraining data
@@ -96,6 +111,8 @@ The main measure is next-token loss, in nats per token, on validation sequences 
 
 ### 4.4 Benchmarks
 
+Two sets are used. The eight standard tasks below show where a 10M-parameter model stands against published models. A second set, `evals/quick.jsonl`, holds 400 very easy four-choice questions (capitals, basic science, animals, arithmetic, and so on) and exists because the standard tasks sit at chance at this scale. The 50M models score 33 to 35% on it against 25% chance. Its items were written and reviewed by an AI model, not by a person.
+
 `loopmind bench` scores eight zero-shot tasks by log-likelihood, with the prompt formats of lm-evaluation-harness (Gao et al.). Each answer choice is scored by the summed log-probability of its tokens after the context.
 - **`acc`** picks the choice with the highest sum.
 - **`acc_norm`** divides each sum by the choice's length in bytes.
@@ -120,13 +137,21 @@ Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosin
 
 ### 4.6 Decision rules
 
-`scripts/whitepaper.sh` makes these choices and records them in `runs/whitepaper/choices.env`:
+`scripts/whitepaper.sh` makes these choices and records them in `runs/whitepaper/choices.env`. The round-two rules are code: `scripts/whitepaper_select.py`.
 1. **Learning rate.** LoopMind (mean 4) trains on 50M tokens at peak 6e-4 and at 3e-4. The rate with the lower final validation loss at `r = 4` is used for every later run.
 2. **Loop depth for 500M.** The mean-8 model replaces mean 4 only if its best held-out loss over `r` is lower than mean 4's by at least 0.02 nats. Otherwise mean 4 stays, since it trains faster.
 
-3. **Ablations.** When the ablations run before the 500M runs, the variant with the lowest best held-out loss replaces the 500M LoopMind config if it beats the current choice by at least 0.02 nats. The variants are not combined.
+3. **Which ablations carry forward.** A fixed loop count is kept unless it is worse than the default by more than 0.03 nats, because it lets several sequences train in one forward pass. State normalization is adopted if it is better by at least 0.03 and its lead holds late in training (below).
+4. **Round two.** A second seed of the no-recurrence model gives the seed gap `d`, and the threshold is `T = max(0.03, 2d)`. The long-run configuration is then chosen factor by factor:
+   - 8 active experts replace 2 if the loss is lower at all, since they cost no training time in this implementation;
+   - soft or sampled routing, the plain recipe, deep supervision, and the averaged balance loss are each adopted only if they beat the current choice by `T`;
+   - a lead counts only if it is present in the in-training validation at steps 1,000 and 1,500 and has not halved between them;
+   - of the two plain recipes, 2 loops are preferred unless 4 are better by `T`.
 
-Rule 3 was added on 2026-11-28, after the 50M no-recurrence result and before any ablation was trained.
+   If the chosen combination was never trained as a whole, it gets one more 50M run and is kept if it is within 0.01 of the best single variant. Otherwise the best single variant is used.
+5. **Long runs.** The chosen model's no-loop twin trains on 500M tokens first, then the looped model.
+
+Rules 3 to 5 replaced an earlier rule 3 on 2026-11-28. The earlier rule adopted the single best ablation if it beat the default by 0.02. It was replaced before any round-two variant was trained, but **after** the first ablation (state normalization) was half finished and its partial curve had been looked at; that curve is what prompted the review. The fixed-loop, full-backpropagation, and loop-mean-2 ablations had not started.
 
 Rule 2 was revised once. It first compared benchmark means, with a 0.5-point margin. The first 50M model then scored at chance on seven of the eight tasks ([Section 5.1](#51-first-results-at-50m-tokens)), so a benchmark mean could not separate two 50M models. The rule was changed to held-out loss on 2026-11-28, before the mean-8 model was trained.
 
