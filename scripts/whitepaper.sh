@@ -19,11 +19,18 @@
 #                  mean 4's by at least 0.02 nats. (Until 2026-11-28 16:30 this rule used
 #                  the benchmark mean. The first 50M benchmarks came out near chance, so
 #                  it was changed before the mean-8 model was trained.)
-#   ablations:     four 50M variants of LoopMind (docs/next-steps.md) run before the 500M
-#                  runs when runs/whitepaper/ablations-first exists, otherwise last. Run
-#                  first, the variant with the lowest best held-out loss replaces the
-#                  500M LoopMind config if it beats the current choice by at least 0.02
-#                  nats. A variant that fails to train is skipped.
+#   ablations:     four 50M variants of LoopMind (docs/next-steps.md), run before round two.
+#                  A variant that fails to train is skipped.
+#   round two:     50M variants of the looped model (scripts/whitepaper_select.py holds the
+#                  list and the rules). `base` decides which ablations every variant
+#                  carries; `final` picks the configuration for the 500M runs factor by
+#                  factor, each change needing to beat what it replaces by
+#                  T = max(0.03, twice the gap between two seeds of the no-loop model).
+#                  A chosen combination that was never trained gets one more 50M run and
+#                  is kept if it is within 0.01 of the best single variant.
+#   micro-batch:   when every sequence in a step runs the same number of loops, sequences
+#                  are trained 2 or 4 at a time if a short probe shows that is at least
+#                  10% faster.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 BIN=${BIN:-./target/release/loopmind}
@@ -43,7 +50,7 @@ if ! flock -n 9; then
 fi
 
 for need in data/prepared-mix50m/pretrain/manifest.json data/prepared-500m/pretrain/manifest.json \
-  data/prepared-wp/sft/manifest.json data/bench/manifest.json "$BIN"; do
+  data/prepared-wp/sft/manifest.json data/bench/manifest.json data/bench-quick/quick.jsonl "$BIN"; do
   if [ ! -e "$need" ]; then
     log "missing $need; see docs/whitepaper.md, Reproducing"
     status "stopped: missing $need"
@@ -244,30 +251,69 @@ ablations() {
   done_mark ablations
 }
 
-# pick_ablation CURRENT: "name loss" of the variant with the lowest best held-out loss if it
-# beats CURRENT by at least 0.02 nats, else "none loss".
-pick_ablation() {
-  # shellcheck disable=SC2086
-  "$PY" -c '
+# make_pretrain SRC DEST MODEL RUN: SRC's recipe at the chosen learning rate, for MODEL,
+# writing to RUN, with validation at every loop count.
+make_pretrain() {
+  with_lr "$1" "$2"
+  sed -i -e "s|^model = .*|model = \"$3\"|" -e "s|^run_dir = .*|run_dir = \"$4\"|" \
+    -e "s|^val_loops = .*|val_loops = [1, 2, 4, 8, 16, 32]|" "$2"
+}
+
+# probe_batch CONFIG: prints the micro-batch (1, 2, or 4) that trains CONFIG fastest,
+# measured over a few steps each. A size that fails (out of memory) ends the probe.
+# Callers read the last line of its output; progress goes to the log file only.
+probe_batch() {
+  local config=$1 best=1 best_speed=0 size speed
+  for size in 1 2 4; do
+    wait_for_cuda
+    rm -rf runs/probe-batch
+    sed -e "s|^micro_batch = .*|micro_batch = $size|" -e 's|^run_dir = .*|run_dir = "runs/probe-batch"|' \
+      -e 's|^val_every = .*|val_every = 0|' "$config" > "$WP/configs/probe-batch.toml"
+    if ! "$BIN" pretrain --config "$WP/configs/probe-batch.toml" --max-steps 8 > "$WP/probe-batch.log" 2>&1; then
+      break
+    fi
+    speed=$("$PY" -c '
 import json, sys
-current, names = float(sys.argv[1]), sys.argv[2:]
-best = None
-for name in names:
-    try:
-        loss = min(json.load(open(f"runs/bench/val-wp-abl-{name}.json"))["loss"].values())
-    except (OSError, ValueError):
-        continue
-    if best is None or loss < best[1]:
-        best = (name, loss)
-if best and best[1] <= current - 0.02:
-    print(best[0], best[1])
-else:
-    print("none", best[1] if best else "nan")
-' "$1" $ABLATIONS
+rows = [json.loads(line) for line in open("runs/probe-batch/metrics.jsonl")][3:]
+print(int(sum(row["tokens_per_sec"] for row in rows) / max(len(rows), 1)))')
+    echo "=== $(date '+%F %T') probe: micro-batch $size trains at $speed tokens/s" >> "$LOG"
+    # A larger size must be at least 10% faster than the best so far.
+    if [ "$size" = 1 ] || [ "$speed" -gt $((best_speed * 11 / 10)) ]; then
+      best=$size
+      best_speed=$speed
+    fi
+  done
+  rm -rf runs/probe-batch
+  echo "$best"
+}
+
+# has_fixed_loops MODEL: whether every sequence runs the same number of loops.
+has_fixed_loops() {
+  grep -q '^fixed_loops = true' "$1" || grep -q '^loop_count_max = 1$' "$1"
+}
+
+# variant STAGE MODEL LOOPS: train a 50M variant, score its held-out loss, and run the two
+# benchmarks that move at this scale. A failure skips the variant.
+variant() {
+  local stage=$1 model=$2 loops=$3 config=$WP/configs/pretrain-50m-$1.toml
+  make_pretrain configs/whitepaper/pretrain-50m-loop4.toml "$config" "$model" "runs/$stage"
+  if [ "${R2_BATCH:-1}" != 1 ] && has_fixed_loops "$model"; then
+    sed -i "s|^micro_batch = .*|micro_batch = $R2_BATCH|" "$config"
+  fi
+  if (train "$stage" pretrain "$config" "runs/$stage") \
+    && (valloss "$stage" "runs/$stage" "$loops" "$MIX50") \
+    && (bench "$stage" "runs/$stage" "${loops%%,8*}" --tasks blimp) \
+    && (bench "quick-$stage" "runs/$stage" "${loops%%,8*}" --bench-dir "$QUICK"); then
+    report
+  else
+    log "$stage: skipped after failures"
+  fi
 }
 
 DEEP="1,2,4,8,16,32"
 LIMITED=(--limit 1000)
+# 400 very easy questions (evals/quick.jsonl), kept apart from the eight standard tasks.
+QUICK=data/bench-quick
 MIX50=data/prepared-mix50m/pretrain
 MIX500=data/prepared-500m/pretrain
 
@@ -321,40 +367,125 @@ report
 # The mean-8 model's benchmarks are for the paper, not the decision, so they run after it.
 bench wp-loop8 runs/wp-loop8 "$DEEP"
 
-# 3b. Recipe ablations before the 500M runs, when asked for. The best variant replaces the
-# 500M LoopMind config if it beats the current choice by at least 0.02 nats.
-if [ -e "$WP/ablations-first" ]; then
-  ablations
-  if ! grep -q '^ABLATION=' "$WP/choices.env"; then
-    case "$LOOP_MODEL" in
-      *model-loop8*) current=$(best_val wp-loop8) ;;
-      *) current=$(best_val wp-loop4) ;;
-    esac
-    pick=$(pick_ablation "$current")
-    name=${pick%% *}
-    printf 'ABLATION=%s\n' "$name" >> "$WP/choices.env"
-    if [ "$name" != none ]; then
-      printf 'LOOP_MODEL=configs/whitepaper/model-%s.toml\n' "$name" >> "$WP/choices.env"
-    fi
-    log "ablations: current best held-out loss $current, best variant $pick; ABLATION=$name"
-  fi
-  # shellcheck disable=SC1091
-  source "$WP/choices.env"
-  report
-fi
-
-# 4. The 500M runs: LoopMind, then the no-recurrence baseline.
-with_lr configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml"
-sed -i -e "s|^model = .*|model = \"$LOOP_MODEL\"|" -e "s|^val_loops = .*|val_loops = [1, 2, 4, 8, 16, 32]|" \
-  "$WP/configs/pretrain-500m-loop.toml"
-with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
-train wp-500m-loop pretrain "$WP/configs/pretrain-500m-loop.toml" runs/pretrain-500m
-valloss wp-500m-loop runs/pretrain-500m "$DEEP" "$MIX500" --sequences 960
-bench wp-500m-loop runs/pretrain-500m "$DEEP"
+# 3b. The four recipe ablations.
+ablations
 report
+
+# 3c. Round two. First, which ablations every variant carries.
+if ! grep -q '^R2_BASE=' "$WP/choices.env"; then
+  "$PY" scripts/whitepaper_select.py base >> "$WP/choices.env" 2>> "$LOG"
+  log "round two base: $(grep '^R2_BASE=' "$WP/choices.env")"
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+
+# A second seed of the no-loop model sets the threshold the choices below must clear.
+with_lr configs/whitepaper/pretrain-50m-noloop.toml "$WP/configs/pretrain-50m-noloop-s7.toml"
+sed -i -e 's|^seed = .*|seed = 7|' -e 's|^run_dir = .*|run_dir = "runs/wp-noloop-s7"|' "$WP/configs/pretrain-50m-noloop-s7.toml"
+train wp-noloop-s7 pretrain "$WP/configs/pretrain-50m-noloop-s7.toml" runs/wp-noloop-s7
+valloss wp-noloop-s7 runs/wp-noloop-s7 1 "$MIX50"
+bench wp-noloop-s7 runs/wp-noloop-s7 1
+
+# Sequences per forward for the variants, probed once on the widest one.
+if ! grep -q '^R2_BATCH=' "$WP/choices.env"; then
+  # shellcheck disable=SC2086
+  "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-probe.toml" $R2_BASE experts_per_token=8
+  batch=1
+  if has_fixed_loops "$WP/configs/model-probe.toml"; then
+    make_pretrain configs/whitepaper/pretrain-50m-loop4.toml "$WP/configs/pretrain-probe.toml" \
+      "$WP/configs/model-probe.toml" runs/probe-batch
+    batch=$(probe_batch "$WP/configs/pretrain-probe.toml" | tail -1)
+  fi
+  printf 'R2_BATCH=%s\n' "$batch" >> "$WP/choices.env"
+  log "round two micro-batch: $batch"
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+
+# The variants, then the no-loop twin of the eight-expert one.
+while read -r stage settings; do
+  # shellcheck disable=SC2086
+  "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-$stage.toml" $settings
+  variant "$stage" "$WP/configs/model-$stage.toml" "1,2,4,8,16"
+done < <("$PY" scripts/whitepaper_select.py variants)
+# shellcheck disable=SC2046,SC2086
+"$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-wp-r2-w8-noloop.toml" \
+  $("$PY" scripts/whitepaper_select.py twin $R2_BASE experts_per_token=8)
+variant wp-r2-w8-noloop "$WP/configs/model-wp-r2-w8-noloop.toml" 1
+
+# 3d. The configuration for the long runs.
+if ! grep -q '^R2_SETTINGS=' "$WP/choices.env"; then
+  "$PY" scripts/whitepaper_select.py final >> "$WP/choices.env" 2>> "$LOG"
+  log "round two choice: $(grep '^R2_SETTINGS=\|^R2_TRAINED=' "$WP/choices.env" | tr '\n' ' ')"
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+if ! grep -q '^LONG_MODEL=' "$WP/choices.env"; then
+  # shellcheck disable=SC2086
+  "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-long.toml" $R2_SETTINGS
+  if [ -z "$R2_TRAINED" ]; then
+    # The chosen combination was never trained as a whole: one more 50M run.
+    variant wp-r2-combo "$WP/configs/model-long.toml" "1,2,4,8,16"
+    best_single=$("$PY" -c '
+import json, glob
+losses = {}
+for path in glob.glob("runs/bench/val-wp-*.json"):
+    stage = path.split("val-")[1][:-5]
+    if "noloop" in stage or "unshared" in stage or stage == "wp-r2-combo":
+        continue
+    losses[stage] = min(json.load(open(path))["loss"].values())
+stage = min(losses, key=losses.get)
+print(stage, losses[stage])')
+    combo=$(best_val wp-r2-combo 2> /dev/null || echo 99)
+    single_stage=${best_single%% *}
+    if "$PY" -c "import sys; sys.exit(0 if float('$combo') <= float('${best_single##* }') + 0.01 else 1)"; then
+      log "combination kept: $combo against best single $best_single"
+    else
+      log "combination dropped: $combo against best single $best_single; using $single_stage"
+      case "$single_stage" in
+        wp-loop4) cp configs/default.toml "$WP/configs/model-long.toml" ;;
+        wp-loop8) cp configs/whitepaper/model-loop8.toml "$WP/configs/model-long.toml" ;;
+        wp-abl-*) cp "configs/whitepaper/model-${single_stage#wp-abl-}.toml" "$WP/configs/model-long.toml" ;;
+        *) cp "$WP/configs/model-$single_stage.toml" "$WP/configs/model-long.toml" ;;
+      esac
+    fi
+  fi
+  # The no-loop twin: the same model run once.
+  "$PY" scripts/whitepaper_variant.py "$WP/configs/model-long.toml" "$WP/configs/model-long-noloop.toml" \
+    loop_count_mean=1.0 loop_count_max=1 bptt_passes=1 fixed_loops=false
+  printf 'LONG_MODEL=%s\nLONG_TWIN=%s\n' "$WP/configs/model-long.toml" "$WP/configs/model-long-noloop.toml" >> "$WP/choices.env"
+  log "long runs: $(grep -v '^#' "$WP/configs/model-long.toml" | grep -v '^$' | tr '\n' ' ')"
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+report
+
+# 4. The 500M runs: the no-loop twin first, as a rehearsal of the recipe over a full
+# schedule and a reference curve, then the looped model.
+if ! is_done wp-500m-noloop && [ ! -e runs/wp-500m-noloop/latest.json ]; then
+  with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
+  sed -i "s|^model = .*|model = \"$LONG_TWIN\"|" "$WP/configs/pretrain-500m-noloop.toml"
+  batch=$(probe_batch "$WP/configs/pretrain-500m-noloop.toml" | tail -1)
+  sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-noloop.toml"
+  log "500M no-loop micro-batch: $batch"
+fi
 train wp-500m-noloop pretrain "$WP/configs/pretrain-500m-noloop.toml" runs/wp-500m-noloop
 valloss wp-500m-noloop runs/wp-500m-noloop 1 "$MIX500" --sequences 960
 bench wp-500m-noloop runs/wp-500m-noloop 1
+bench quick-wp-500m-noloop runs/wp-500m-noloop 1 --bench-dir "$QUICK"
+report
+if ! is_done wp-500m-loop && [ ! -e runs/pretrain-500m/latest.json ]; then
+  make_pretrain configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml" "$LONG_MODEL" runs/pretrain-500m
+  if has_fixed_loops "$LONG_MODEL"; then
+    batch=$(probe_batch "$WP/configs/pretrain-500m-loop.toml" | tail -1)
+    sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-loop.toml"
+    log "500M looped micro-batch: $batch"
+  fi
+fi
+train wp-500m-loop pretrain "$WP/configs/pretrain-500m-loop.toml" runs/pretrain-500m
+valloss wp-500m-loop runs/pretrain-500m "$DEEP" "$MIX500" --sequences 960
+bench wp-500m-loop runs/pretrain-500m "$DEEP"
+bench quick-wp-500m-loop runs/pretrain-500m "$DEEP" --bench-dir "$QUICK"
 report
 
 # 5. Learning curves: every 6th checkpoint (49M tokens apart), 1,000 items per task.
@@ -369,9 +500,11 @@ report
 train wp-sft-loop sft configs/whitepaper/sft-500m-loop.toml runs/wp-sft-loop
 evaluate wp-sft-loop runs/wp-sft-loop 1,2,4,8
 bench wp-sft-loop runs/wp-sft-loop "$DEEP"
+bench quick-wp-sft-loop runs/wp-sft-loop "$DEEP" --bench-dir "$QUICK"
 train wp-sft-noloop sft configs/whitepaper/sft-500m-noloop.toml runs/wp-sft-noloop
 evaluate wp-sft-noloop runs/wp-sft-noloop 1
 bench wp-sft-noloop runs/wp-sft-noloop 1
+bench quick-wp-sft-noloop runs/wp-sft-noloop 1 --bench-dir "$QUICK"
 report
 
 # 7. A second seed for the main 50M pair, to measure run-to-run spread.
