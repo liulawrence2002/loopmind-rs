@@ -6,6 +6,8 @@ LoopMind is a tiny English-first language model trained end to end in Rust. The 
 
 M0 is the workspace, config, parameter census, and CI. M1 is the Burn forward pass, gradient checks, a PyTorch parity test, and a one-layer Burn vs Candle timing check. M2 is the tokenizer, M3 the data pipeline, M4 the pretrain loop, and M5 supervised finetuning plus the chat CLI.
 
+**Where it stands.** A whitepaper on the design at 10M parameters is in progress ([docs/whitepaper.md](docs/whitepaper.md)). At 50M training tokens, the looped model as first designed lost to the same layers run once (held-out loss 4.200 against 4.138). Normalizing the loop's state turned that around (4.089), and the gain comes from the loop: the same normalized model trained to run once scores 4.179. The 500M-token runs and the fine-tuned models are next. [docs/timeline/](docs/timeline/README.md) has the full history.
+
 The training pipeline is inspired by Jingyao Gong's [MiniMind](https://github.com/jingyaogong/minimind). The recurrence follows Huginn ([Geiping et al., 2025](https://arxiv.org/abs/2502.05171)): a prelude, a core that loops at train time and at inference time, and a coda. The wide, sparse expert layers follow MoEUT (Csordás et al., NeurIPS 2024; [code](https://github.com/RobertCsordas/moeut)). LoopMind uses ordinary grouped-query attention and SwiGLU experts. MoEUT routes attention as well, and its experts are ReLU.
 
 ## Architecture
@@ -134,10 +136,13 @@ The whitepaper experiments, from the 50M-token comparisons to the 500M runs and 
 
 ```bash
 setsid nohup scripts/whitepaper.sh > /dev/null 2>&1 &
-cat runs/whitepaper/STATUS
+python3 scripts/status.py            # stage, time left, results so far, CPU jobs
+scripts/thermal_guard.sh start       # pauses CPU study jobs when hot or on battery
+scripts/pause_all.sh                 # stop everything cleanly, e.g. before a reboot
+scripts/resume_all.sh                # and start it again
 ```
 
-The 500M-token pretrain on its own (see [docs/pretrain.md](docs/pretrain.md#the-500m-run)):
+The 500M-token pretrain on its own, outside the pipeline (see [docs/pretrain.md](docs/pretrain.md#the-500m-run)). The pipeline runs this stage itself and writes to the same run directory, so do not start both:
 
 ```bash
 cargo run -p loopmind --release -- prepare-pretrain --config configs/data-500m.toml
@@ -184,7 +189,7 @@ cargo run -p moe-bakeoff --release --features cuda   # RTX 4070 Laptop, needs th
 | M7 | The whitepaper experiments: standard benchmarks, same-size and same-compute baselines, recipe ablations, and 500M-token runs, as one resumable pipeline. In progress. See [docs/whitepaper.md](docs/whitepaper.md). |
 | M8 | The weight study: which weights carry an answer, what editing them does, and starter code for editing and gradient-free training. In progress. See [docs/weight-study.md](docs/weight-study.md) and [supplementary/](supplementary/). |
 
-[docs/README.md](docs/README.md) maps every document and script.
+[docs/README.md](docs/README.md) maps every document and script, and [docs/timeline/](docs/timeline/README.md) tells how the project got here.
 
 
 ## Hardware
