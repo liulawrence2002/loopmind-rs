@@ -34,7 +34,8 @@ pub struct Revisions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoltalk: Option<String>,
     /// Commit of `wikimedia/wikipedia`, for the `simplewiki` pretrain source (config
-    /// `20231101.simple`). Left out of the build fingerprint when unset.
+    /// `20231101.simple`) and for `sft.quick_pairs`, which must read the same articles the
+    /// pretrain stream did. Left out of the build fingerprint when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub simplewiki: Option<String>,
 }
@@ -82,6 +83,25 @@ pub struct SftConfig {
     /// `revisions.smoltalk`, after MiniMind's rows. Long chats keep their first turns.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smoltalk: bool,
+    /// Add up to this many `quick:wiki` rows after the other sources: "What is X?" or
+    /// "Who was X?" answered by the first sentence of a Simple English Wikipedia article,
+    /// read at `revisions.simplewiki`. The rules yield fewer than one pair per article. This
+    /// and the other `quick_*` keys are left out of the build fingerprint when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_pairs: Option<u64>,
+    /// Add this many `quick:arithmetic` rows after the wiki pairs: templated sums,
+    /// differences, and products of small numbers from a generator seeded with `seed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_arithmetic: Option<u64>,
+    /// Draw `quick:wiki` rows from this many leading articles. Unset means 137,962, the
+    /// articles the 500M pretraining mix read, so every answer is text the model has seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_articles: Option<u64>,
+    /// Drop a train row whose final assistant answer is longer than this many tokens,
+    /// counted as `long_answer`. `quick:` rows and the held-out eval rows are exempt.
+    /// Unset means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_answer_tokens: Option<usize>,
 }
 
 impl DataConfig {
@@ -125,6 +145,23 @@ impl DataConfig {
         if self.sft.minimind_file.is_some() && self.revisions.minimind.is_none() {
             return Err(DataError::new(
                 "sft.minimind_file needs revisions.minimind (a dataset commit)",
+            ));
+        }
+        if self.sft.quick_pairs.is_some() && self.revisions.simplewiki.is_none() {
+            return Err(DataError::new(
+                "sft.quick_pairs needs revisions.simplewiki (a dataset commit)",
+            ));
+        }
+        if self.sft.quick_articles.is_some() && self.sft.quick_pairs.is_none() {
+            return Err(DataError::new("sft.quick_articles needs sft.quick_pairs"));
+        }
+        if self.sft.quick_pairs == Some(0)
+            || self.sft.quick_arithmetic == Some(0)
+            || self.sft.quick_articles == Some(0)
+            || self.sft.max_answer_tokens == Some(0)
+        {
+            return Err(DataError::new(
+                "sft.quick_pairs, quick_arithmetic, quick_articles, and max_answer_tokens must be greater than 0 when set",
             ));
         }
         if let Some(mix) = &self.pretrain.mix {
@@ -268,6 +305,70 @@ mod tests {
         config.sft.minimind_file = None;
         config.sft.smoltalk = true;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn quick_pairs_and_the_answer_limit_are_optional_and_left_out_of_the_fingerprint_when_unset() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs");
+        // Configs written before these keys existed serialize as they did, so their
+        // build fingerprints do not move.
+        for name in ["data.toml", "data-500m.toml", "whitepaper/data-sft.toml"] {
+            let config = DataConfig::from_path(&root.join(name)).unwrap();
+            assert_eq!(config.sft.quick_pairs, None);
+            assert_eq!(config.sft.quick_arithmetic, None);
+            assert_eq!(config.sft.quick_articles, None);
+            assert_eq!(config.sft.max_answer_tokens, None);
+            let view = serde_json::to_string(&config).unwrap();
+            assert!(!view.contains("quick") && !view.contains("max_answer_tokens"));
+        }
+        let mut config = DataConfig::from_path(&root.join("whitepaper/data-sft.toml")).unwrap();
+        let before = serde_json::to_string(&config).unwrap();
+        config.sft.quick_arithmetic = Some(10);
+        config.sft.max_answer_tokens = Some(128);
+        assert!(config.validate().is_ok());
+        let after = serde_json::to_string(&config).unwrap();
+        assert!(after.contains("\"quick_arithmetic\":10"));
+        assert!(after.contains("\"max_answer_tokens\":128"));
+        assert_ne!(before, after);
+        // Wiki pairs need the commit the pretrain stream read.
+        config.sft.quick_pairs = Some(10);
+        config.revisions.simplewiki = None;
+        assert!(config.validate().is_err());
+        config.revisions.simplewiki = Some("b04c8d1ceb2f5cd4588862100d08de323dccfbaa".into());
+        assert!(config.validate().is_ok());
+        config.sft.quick_articles = Some(1_000);
+        assert!(config.validate().is_ok());
+        config.sft.quick_pairs = None;
+        assert!(config.validate().is_err());
+        config.sft.quick_articles = None;
+        for zero in 0..3 {
+            let mut config = config.clone();
+            match zero {
+                0 => config.sft.quick_pairs = Some(0),
+                1 => config.sft.quick_arithmetic = Some(0),
+                _ => config.sft.max_answer_tokens = Some(0),
+            }
+            assert!(config.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn the_whitepaper_quick_config_adds_quick_pairs_to_the_sft_mix() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs/whitepaper");
+        let base = DataConfig::from_path(&root.join("data-sft.toml")).unwrap();
+        let quick = DataConfig::from_path(&root.join("data-sft-quick.toml")).unwrap();
+        assert_eq!(quick.sft.quick_pairs, Some(120_000));
+        assert_eq!(quick.sft.quick_arithmetic, Some(30_000));
+        assert_eq!(quick.sft.max_answer_tokens, Some(128));
+        assert_eq!(quick.output_dir, Path::new("data/prepared-wpq"));
+        assert_ne!(quick.output_dir, base.output_dir);
+        assert_eq!(quick.revision("simplewiki").unwrap().len(), 40);
+        // Everything else is the whitepaper SFT build.
+        let mut same = quick.clone();
+        same.output_dir = base.output_dir.clone();
+        same.revisions.simplewiki = None;
+        same.sft = base.sft.clone();
+        assert_eq!(same, base);
     }
 
     #[test]

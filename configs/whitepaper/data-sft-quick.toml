@@ -1,0 +1,40 @@
+# SFT data for quick questions: the whitepaper SFT mix (configs/whitepaper/data-sft.toml)
+# cut to rows with short final answers, plus short question-and-answer pairs whose answers
+# the model read in pretraining. Writes data/prepared-wpq. See docs/data.md, "Quick pairs".
+
+seed = 42
+tokenizer = "tokenizer/tokenizer.json"
+output_dir = "data/prepared-wpq"
+python = "python3"
+
+[revisions]
+fineweb = "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
+cosmopedia = "3ba9d605774198c5868892d7a8deda78031a781f"
+tinystories = "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64"
+fable = "d0bcd6b2181f5588afa9e136a383397dff956620"
+minimind = "312afb4f76391145c6902f765bb51691c09a12f5"
+smoltalk = "f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc"
+# The commit the 500M pretraining mix read (configs/data-500m.toml), so quick_pairs reads
+# the same articles in the same order.
+simplewiki = "b04c8d1ceb2f5cd4588862100d08de323dccfbaa"
+
+[pretrain]
+total_tokens = 50_000_000
+context_length = 1024
+val_ratio = 0.01
+shard_sequences = 512
+
+[sft]
+max_tokens = 1024
+eval_rows = 2000
+exclude_cc_by_sa = false
+smoltalk = true
+# Up to 120,000 "What is X?" / "Who was X?" rows answered by the first sentence of a Simple
+# English Wikipedia article, from the 137,962 articles the 500M pretraining mix read. The
+# rules pass fewer than that, so every pair they pass is used.
+quick_pairs = 120_000
+# Templated sums, differences, and products of small numbers.
+quick_arithmetic = 30_000
+# FABLE and smol-smoltalk rows whose final answer is longer than this are dropped. The
+# held-out eval rows are not affected.
+max_answer_tokens = 128

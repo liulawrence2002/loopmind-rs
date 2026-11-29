@@ -1,10 +1,11 @@
-//! English chat SFT rows from FABLE, and optionally MiniMind's SFT file, rendered
-//! with the M2 chat template.
+//! English chat SFT rows from FABLE, and optionally MiniMind's SFT file, smol-smoltalk,
+//! and short question-and-answer pairs, rendered with the M2 chat template.
 //!
 //! Non-English rows are dropped (FABLE's Turkish rows, MiniMind's Chinese rows).
-//! `raw_text_corpus` is not part of this stream. MiniMind rows follow FABLE's.
+//! `raw_text_corpus` is not part of this stream. The other sources follow FABLE's rows.
 //! Conversations longer than the context cap are dropped. A fixed number of
 //! checkable rows (math, logic, science, JSON) are held out of the train shards.
+//! With `sft.max_answer_tokens`, train rows with a longer final answer are dropped too.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -26,6 +27,9 @@ const EVAL_CONFIGS: [&str; 4] = [
     "structured_output",
 ];
 const SFT_SHARD_ROWS: usize = 256;
+/// Config names of the short question-and-answer rows (`quick:wiki`, `quick:arithmetic`),
+/// which `sft.max_answer_tokens` leaves alone.
+const QUICK_PREFIX: &str = "quick:";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DropCounts {
@@ -39,6 +43,10 @@ pub struct DropCounts {
     /// come from.
     #[serde(default)]
     pub eval_overlap: u64,
+    /// The final assistant answer is longer than `sft.max_answer_tokens`. Rows held out
+    /// for eval are never dropped for this.
+    #[serde(default)]
+    pub long_answer: u64,
 }
 
 impl DropCounts {
@@ -51,6 +59,7 @@ impl DropCounts {
             no_assistant: 0,
             bad_role: 0,
             eval_overlap: 0,
+            long_answer: 0,
         }
     }
 }
@@ -108,6 +117,16 @@ struct IndexRow {
     reference: String,
     offset: u64,
     len: u32,
+    /// The final answer is over `sft.max_answer_tokens` and the row is from a config the
+    /// eval rows are drawn from. It may be held out for eval but is left out of train.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    long_answer: bool,
+}
+
+/// A row that passed `consider_row`.
+struct Staged {
+    row: SftRow,
+    long_answer: bool,
 }
 
 pub fn prepare_sft(
@@ -126,28 +145,7 @@ pub fn prepare_sft(
     if manifest_matches(&out_dir.join("manifest.json"), &fingerprint)? {
         return read_manifest(&out_dir.join("manifest.json"));
     }
-    let mut args = vec![
-        "--kind".to_string(),
-        "sft".to_string(),
-        "--revision".to_string(),
-        config.revision("fable")?.to_string(),
-        "--skip".to_string(),
-        seen.to_string(),
-    ];
-    if config.sft.smoltalk {
-        args.extend([
-            "--smoltalk-revision".to_string(),
-            config.revision("smoltalk")?.to_string(),
-        ]);
-    }
-    if let Some(file) = &config.sft.minimind_file {
-        args.extend([
-            "--minimind-file".to_string(),
-            file.to_string_lossy().into_owned(),
-            "--minimind-revision".to_string(),
-            config.revision("minimind")?.to_string(),
-        ]);
-    }
+    let args = stream_args(config, seen)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut child = pretrain::spawn_stream(&config.python, &script, &args)?;
     let stdout = child
@@ -164,6 +162,7 @@ pub fn prepare_sft(
         config.sft.max_tokens,
         config.sft.eval_rows,
         config.sft.exclude_cc_by_sa,
+        config.sft.max_answer_tokens,
         config.seed,
         &fingerprint,
         rows,
@@ -173,6 +172,52 @@ pub fn prepare_sft(
     manifest
 }
 
+/// Arguments for `python/stream_corpus.py --kind sft`. The script streams FABLE, then
+/// MiniMind, smol-smoltalk, and the quick pairs, whichever the config asks for. A config
+/// without the optional sources gets the same arguments it always did.
+fn stream_args(config: &DataConfig, skip: u64) -> Result<Vec<String>, DataError> {
+    let mut args = vec![
+        "--kind".to_string(),
+        "sft".to_string(),
+        "--revision".to_string(),
+        config.revision("fable")?.to_string(),
+        "--skip".to_string(),
+        skip.to_string(),
+    ];
+    if config.sft.smoltalk {
+        args.extend([
+            "--smoltalk-revision".to_string(),
+            config.revision("smoltalk")?.to_string(),
+        ]);
+    }
+    if let Some(file) = &config.sft.minimind_file {
+        args.extend([
+            "--minimind-file".to_string(),
+            file.to_string_lossy().into_owned(),
+            "--minimind-revision".to_string(),
+            config.revision("minimind")?.to_string(),
+        ]);
+    }
+    if let Some(pairs) = config.sft.quick_pairs {
+        args.extend([
+            "--quick-pairs".to_string(),
+            pairs.to_string(),
+            "--quick-revision".to_string(),
+            config.revision("simplewiki")?.to_string(),
+        ]);
+        if let Some(articles) = config.sft.quick_articles {
+            args.extend(["--quick-articles".to_string(), articles.to_string()]);
+        }
+    }
+    if let Some(count) = config.sft.quick_arithmetic {
+        args.extend(["--quick-arithmetic".to_string(), count.to_string()]);
+    }
+    if config.sft.quick_pairs.is_some() || config.sft.quick_arithmetic.is_some() {
+        args.extend(["--quick-seed".to_string(), config.seed.to_string()]);
+    }
+    Ok(args)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_sft(
     out_dir: &Path,
@@ -180,6 +225,7 @@ pub fn build_sft(
     max_tokens: usize,
     eval_rows: usize,
     exclude_cc_by_sa: bool,
+    max_answer_tokens: Option<usize>,
     seed: u64,
     fingerprint: &str,
     rows: impl Iterator<Item = ChatRow>,
@@ -227,9 +273,17 @@ pub fn build_sft(
             .open(&index_path)?;
         for row in rows {
             header.seen += 1;
-            if let Some(staged) =
-                consider_row(tokenizer, &row, max_tokens, exclude_cc_by_sa, &mut header)?
-            {
+            if let Some(Staged {
+                row: staged,
+                long_answer,
+            }) = consider_row(
+                tokenizer,
+                &row,
+                max_tokens,
+                exclude_cc_by_sa,
+                max_answer_tokens,
+                &mut header,
+            )? {
                 let offset = header.rows_len;
                 let nbytes = write_staged(&mut rows_file, &staged)?;
                 header.rows_len += nbytes;
@@ -243,6 +297,7 @@ pub fn build_sft(
                     reference,
                     offset,
                     len: staged.tokens.len() as u32,
+                    long_answer,
                 };
                 let line = serde_json::to_string(&index)?;
                 index_file.write_all(line.as_bytes())?;
@@ -282,8 +337,9 @@ fn consider_row(
     row: &ChatRow,
     max_tokens: usize,
     exclude_cc_by_sa: bool,
+    max_answer_tokens: Option<usize>,
     header: &mut StageHeader,
-) -> Result<Option<SftRow>, DataError> {
+) -> Result<Option<Staged>, DataError> {
     if row.messages.is_empty()
         || row
             .messages
@@ -325,6 +381,7 @@ fn consider_row(
         header.dropped.no_assistant += 1;
         return Ok(None);
     }
+    let mut was_trimmed = false;
     if rendered.ids.len() > max_tokens {
         let trimmed = if row.trim_to_fit {
             trim_to_fit(tokenizer, &mut turns, max_tokens)?
@@ -335,16 +392,43 @@ fn consider_row(
             header.dropped.too_long += 1;
             return Ok(None);
         };
-        header.trimmed += 1;
+        was_trimmed = true;
         rendered = trimmed;
     }
+    let long_answer = match max_answer_tokens {
+        Some(limit) if !row.config_name.starts_with(QUICK_PREFIX) => {
+            final_answer_tokens(tokenizer, &turns)? > limit
+        }
+        _ => false,
+    };
+    if long_answer && !EVAL_CONFIGS.contains(&row.config_name.as_str()) {
+        header.dropped.long_answer += 1;
+        return Ok(None);
+    }
+    // `trimmed` counts kept rows, so a trimmed row dropped for its answer is not in it.
+    header.trimmed += u64::from(was_trimmed);
+    // A long answer from an eval config is staged with a flag. Whether it is held out
+    // for eval is decided over all staged rows, by `choose_eval`, exactly as without the
+    // limit. `split_stage` then leaves the flagged rows out of train.
     let tokens = rendered
         .ids
         .into_iter()
         .map(|id| u16::try_from(id).map_err(|_| DataError::new("token id does not fit in u16")))
         .collect::<Result<Vec<_>, _>>()?;
     let mask = rendered.loss_mask.into_iter().map(u8::from).collect();
-    Ok(Some(SftRow { tokens, mask }))
+    Ok(Some(Staged {
+        row: SftRow { tokens, mask },
+        long_answer,
+    }))
+}
+
+/// Tokens of the last assistant turn's text, as `render_chat` encodes it. The
+/// `<|im_end|>` and `<|eos|>` after it are not counted.
+fn final_answer_tokens(tokenizer: &LoopTokenizer, turns: &[ChatTurn]) -> Result<usize, DataError> {
+    match turns.iter().rev().find(|turn| turn.role == Role::Assistant) {
+        Some(turn) => Ok(tokenizer.encode(&turn.content)?.len()),
+        None => Ok(0),
+    }
 }
 
 /// Drop whole trailing turns until the conversation fits in `max_tokens` and ends on an
@@ -396,8 +480,13 @@ fn split_stage(
     let mut shards = Vec::new();
     let mut shard_index = 0u32;
     let mut kept_train = 0u64;
+    let mut dropped = header.dropped.clone();
     for (slot, row) in index.iter().enumerate() {
         if chosen_set[slot] {
+            continue;
+        }
+        if row.long_answer {
+            dropped.long_answer += 1;
             continue;
         }
         batch.push(read_staged(&mut rows_file, row.offset, row.len)?);
@@ -418,7 +507,7 @@ fn split_stage(
         seen: header.seen,
         kept_train,
         kept_eval: chosen.len() as u64,
-        dropped: header.dropped.clone(),
+        dropped,
         trimmed: header.trimmed,
         english_license_counts: header.english_license_counts.clone(),
         train_shards: shards,
@@ -624,6 +713,7 @@ fn dropped_total(counts: &DropCounts) -> u64 {
         + counts.no_assistant
         + counts.bad_role
         + counts.eval_overlap
+        + counts.long_answer
 }
 
 fn write_header(path: &Path, header: &StageHeader) -> Result<(), DataError> {
@@ -778,6 +868,7 @@ mod tests {
             128,
             4,
             false,
+            None,
             3,
             "fp-keep",
             sample_rows().into_iter(),
@@ -822,6 +913,7 @@ mod tests {
             128,
             4,
             false,
+            None,
             3,
             "fp-keep",
             std::iter::empty(),
@@ -837,6 +929,7 @@ mod tests {
             128,
             4,
             true,
+            None,
             3,
             "fp-drop",
             sample_rows().into_iter(),
@@ -884,6 +977,7 @@ mod tests {
             96,
             1,
             false,
+            None,
             3,
             "fp-trim",
             rows.into_iter(),
@@ -920,5 +1014,222 @@ mod tests {
             .unwrap();
         let expected: Vec<u16> = first_exchange.ids.iter().map(|id| *id as u16).collect();
         assert_eq!(kept[0].tokens, expected);
+    }
+
+    #[test]
+    fn long_answers_leave_train_but_the_eval_rows_do_not_change() {
+        let tokenizer = tokenizer();
+        let long_answer = "seven ".repeat(30);
+        let mut rows = Vec::new();
+        for config in EVAL_CONFIGS {
+            for copy in 0..3 {
+                let answer = if copy == 0 {
+                    long_answer.clone()
+                } else {
+                    format!("answer {config} {copy}")
+                };
+                rows.push(row(
+                    &format!("{config}-{copy}"),
+                    config,
+                    "MIT",
+                    "en",
+                    &[
+                        ("user", &format!("question {config} {copy}")),
+                        ("assistant", &answer),
+                    ],
+                ));
+            }
+        }
+        let chat = [
+            ("user", "tell me more"),
+            ("assistant", long_answer.as_str()),
+        ];
+        rows.push(row("chat-long", "general_instruction", "MIT", "en", &chat));
+        // Only the final answer is measured.
+        rows.push(row(
+            "chat-long-first",
+            "smoltalk:x",
+            "MIT",
+            "en",
+            &[
+                chat[0],
+                chat[1],
+                ("user", "and briefly?"),
+                ("assistant", "yes"),
+            ],
+        ));
+        rows.push(row("quick-long", "quick:wiki", "MIT", "en", &chat));
+        // Too long for max_tokens, trimmed to its first exchange, whose answer is long.
+        let filler = "token ".repeat(120);
+        let mut trimmed_long = row(
+            "trimmed-long",
+            "smoltalk:x",
+            "MIT",
+            "en",
+            &[chat[0], chat[1], ("user", &filler), ("assistant", "ok")],
+        );
+        trimmed_long.trim_to_fit = true;
+        // The same, with a short first answer: trimmed and kept.
+        let mut trimmed_short = row(
+            "trimmed-short",
+            "smoltalk:x",
+            "MIT",
+            "en",
+            &[
+                chat[0],
+                ("assistant", "yes"),
+                ("user", &filler),
+                ("assistant", "ok"),
+            ],
+        );
+        trimmed_short.trim_to_fit = true;
+        rows.push(trimmed_long);
+        rows.push(trimmed_short);
+        rows.push(row(
+            "chat-short",
+            "general_instruction",
+            "MIT",
+            "en",
+            &[("user", "say hi"), ("assistant", "hi")],
+        ));
+        let limit = 16;
+        assert!(tokenizer.encode(&long_answer).unwrap().len() > limit);
+        assert!(
+            tokenizer
+                .encode("answer structured_output 2")
+                .unwrap()
+                .len()
+                <= limit
+        );
+        let build = |name: &str, max_answer_tokens| {
+            let dir = temp_dir(name);
+            let manifest = build_sft(
+                &dir,
+                &tokenizer,
+                128,
+                8,
+                false,
+                max_answer_tokens,
+                3,
+                name,
+                rows.clone().into_iter(),
+            )
+            .unwrap();
+            let eval = fs::read(dir.join("eval.jsonl")).unwrap();
+            let train: Vec<shard::SftRow> = manifest
+                .train_shards
+                .iter()
+                .flat_map(|record| shard::read_sft_shard(Path::new(&record.file)).unwrap())
+                .collect();
+            (manifest, eval, train)
+        };
+        let (open, open_eval, open_train) = build("answer-open", None);
+        let (capped, capped_eval, capped_train) = build("answer-capped", Some(limit));
+        assert_eq!(open.dropped.long_answer, 0);
+        assert_eq!(open.kept_train, 18 - 8);
+        // `trimmed` counts kept rows only.
+        assert_eq!(open.trimmed, 2);
+        assert_eq!(capped.trimmed, 1);
+        // The held-out rows are the same bytes with and without the limit.
+        assert_eq!(open_eval, capped_eval);
+        assert_eq!(open.eval_sha256, capped.eval_sha256);
+        assert_eq!(capped.kept_eval, 8);
+        let long_in_eval = String::from_utf8(capped_eval)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains(long_answer.trim_end()))
+            .count() as u64;
+        // Some long answers are held out and some are not, so both paths are exercised.
+        assert!((1..4).contains(&long_in_eval), "{long_in_eval}");
+        // Dropped: the eval-config long answers that were not held out, the chat row, and
+        // the chat trimmed down to a long answer.
+        assert_eq!(capped.dropped.long_answer, 4 - long_in_eval + 2);
+        assert_eq!(
+            capped.kept_train,
+            open.kept_train - capped.dropped.long_answer
+        );
+        assert_eq!(capped_train.len() as u64, capped.kept_train);
+        let supervised = |row: &shard::SftRow| row.mask.iter().filter(|bit| **bit != 0).count();
+        // The quick row keeps its long answer, and the chat that only opens with one stays.
+        assert_eq!(
+            capped_train
+                .iter()
+                .filter(|row| supervised(row) > limit + 2)
+                .count(),
+            2
+        );
+        assert_eq!(
+            open_train
+                .iter()
+                .filter(|row| supervised(row) > limit + 2)
+                .count() as u64,
+            2 + capped.dropped.long_answer
+        );
+        // Rebuilding from the finished stage gives the same split and the same count.
+        let dir =
+            std::env::temp_dir().join(format!("loopmind-sft-answer-capped-{}", std::process::id()));
+        fs::remove_file(dir.join("manifest.json")).unwrap();
+        let again = build_sft(
+            &dir,
+            &tokenizer,
+            128,
+            8,
+            false,
+            Some(limit),
+            3,
+            "answer-capped",
+            std::iter::empty(),
+        )
+        .unwrap();
+        assert_eq!(again.dropped, capped.dropped);
+        assert_eq!(again.kept_train, capped.kept_train);
+        assert_eq!(again.eval_sha256, capped.eval_sha256);
+    }
+
+    #[test]
+    fn manifests_and_index_rows_written_before_the_answer_limit_still_parse() {
+        let counts: DropCounts = serde_json::from_str(
+            r#"{"non_english":1,"cc_by_sa":0,"too_long":2,"empty":0,"no_assistant":0,"bad_role":0}"#,
+        )
+        .unwrap();
+        assert_eq!(counts.long_answer, 0);
+        let line = r#"{"hash":1,"config_name":"c","license":"MIT","id":"a","reference":"r","offset":0,"len":3}"#;
+        let index: IndexRow = serde_json::from_str(line).unwrap();
+        assert!(!index.long_answer);
+        // A row that is not flagged is written as it always was.
+        assert_eq!(serde_json::to_string(&index).unwrap(), line);
+    }
+
+    #[test]
+    fn quick_pairs_are_passed_to_the_stream_only_when_configured() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs");
+        let base = DataConfig::from_path(&root.join("whitepaper/data-sft.toml")).unwrap();
+        let fable = base.revision("fable").unwrap();
+        let smoltalk = base.revision("smoltalk").unwrap();
+        let plain = ["--kind", "sft", "--revision", fable, "--skip", "7"];
+        let with_smoltalk = [&plain[..], &["--smoltalk-revision", smoltalk]].concat();
+        assert_eq!(stream_args(&base, 7).unwrap(), with_smoltalk);
+        let mut fable_only = base.clone();
+        fable_only.sft.smoltalk = false;
+        assert_eq!(stream_args(&fable_only, 7).unwrap(), plain);
+
+        let quick = DataConfig::from_path(&root.join("whitepaper/data-sft-quick.toml")).unwrap();
+        let wiki = quick.revision("simplewiki").unwrap();
+        let quick_args = [
+            &with_smoltalk[..],
+            &["--quick-pairs", "120000", "--quick-revision", wiki],
+            &["--quick-arithmetic", "30000", "--quick-seed", "42"],
+        ]
+        .concat();
+        assert_eq!(stream_args(&quick, 7).unwrap(), quick_args);
+        let mut fewer = quick.clone();
+        fewer.sft.quick_articles = Some(500);
+        fewer.sft.quick_arithmetic = None;
+        let args = stream_args(&fewer, 0).unwrap();
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["--quick-articles", "500"]));
+        assert!(!args.contains(&"--quick-arithmetic".to_string()));
+        assert!(args.contains(&"--quick-seed".to_string()));
     }
 }

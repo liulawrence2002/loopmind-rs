@@ -505,18 +505,20 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     + manifest.dropped.empty
                     + manifest.dropped.no_assistant
                     + manifest.dropped.bad_role
-                    + manifest.dropped.eval_overlap,
+                    + manifest.dropped.eval_overlap
+                    + manifest.dropped.long_answer,
                 started.elapsed().as_secs_f64()
             );
             println!(
-                "  non_english {}  cc_by_sa {}  too_long {}  empty {}  no_assistant {}  bad_role {}  eval_overlap {}",
+                "  non_english {}  cc_by_sa {}  too_long {}  empty {}  no_assistant {}  bad_role {}  eval_overlap {}  long_answer {}",
                 manifest.dropped.non_english,
                 manifest.dropped.cc_by_sa,
                 manifest.dropped.too_long,
                 manifest.dropped.empty,
                 manifest.dropped.no_assistant,
                 manifest.dropped.bad_role,
-                manifest.dropped.eval_overlap
+                manifest.dropped.eval_overlap,
+                manifest.dropped.long_answer
             );
             println!(
                 "  trimmed to fit {}  (kept, with trailing turns dropped)",

@@ -38,6 +38,7 @@ Each new width costs CubeCL kernel compiles and an autotune pass, so 64 was fast
 | `checkpoint.every` | 500 | keep 3 |
 | `samples` | 4 | greedy answers at r = 4 to eval prompts taken the same way, one per config, printed at the end and written to `runs/sft/samples.txt` |
 | `total_steps` | 0 | when set, train exactly this many steps with the cosine schedule spanning them, a seeded random sample of the train split; 0 trains whole `epochs` |
+| `loss_weighting` | `"token"` | `"token"` is the token mean described above. `"row"` takes each row's own mean loss over its targets and averages those over the step's rows, so a one-word answer weighs as much as a paragraph. The logged `loss` is the token mean in both modes, so runs compare; `"row"` runs also log `row_loss`, the mean they train on. Validation is the token mean in both. |
 
 Validation uses held-out rows: `eval.jsonl` is 2,000 checkable rows that are not in the train shards. The validation loss is the same token-mean masked NLL. It is not an accuracy.
 

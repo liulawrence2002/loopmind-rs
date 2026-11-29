@@ -142,10 +142,26 @@ pub struct SftConfig {
     pub pad_multiple: usize,
     #[serde(default)]
     pub val_loops: Vec<usize>,
+    /// How a step weighs its rows: `"token"` (the default) or `"row"`.
+    #[serde(default)]
+    pub loss_weighting: LossWeighting,
     pub optim: OptimConfig,
     pub batch: SftBatchConfig,
     pub log: SftLogConfig,
     pub checkpoint: CheckpointConfig,
+}
+
+/// What an SFT step averages its loss over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LossWeighting {
+    /// The mean over every supervised target in the step. A row with a long answer
+    /// weighs more than a row with a short one.
+    #[default]
+    Token,
+    /// Each row's own mean over its supervised targets, averaged over the step's rows.
+    /// Every row weighs the same, whatever the length of its answer.
+    Row,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -340,5 +356,30 @@ mod tests {
         assert_eq!(config.precision, "f32");
         assert_eq!(config.val_loops, vec![1, 2, 4, 8]);
         assert!(config.optim.learning_rate < 3.0e-4);
+        assert_eq!(config.loss_weighting, LossWeighting::Token);
+    }
+
+    #[test]
+    fn loss_weighting_defaults_to_token_and_the_quick_config_sets_row() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs/whitepaper");
+        let base = SftConfig::from_path(&root.join("sft-500m-loop.toml")).unwrap();
+        let noloop = SftConfig::from_path(&root.join("sft-500m-noloop.toml")).unwrap();
+        assert_eq!(base.loss_weighting, LossWeighting::Token);
+        assert_eq!(noloop.loss_weighting, LossWeighting::Token);
+        let quick = SftConfig::from_path(&root.join("sft-500m-loop-quick.toml")).unwrap();
+        assert_eq!(quick.loss_weighting, LossWeighting::Row);
+        assert_eq!(quick.data_dir, Path::new("data/prepared-wpq/sft"));
+        assert_eq!(quick.run_dir, Path::new("runs/wp-sft-loop-quick"));
+        // The rest is the whitepaper looped SFT recipe.
+        let mut same = quick.clone();
+        same.loss_weighting = base.loss_weighting;
+        same.data_dir = base.data_dir.clone();
+        same.run_dir = base.run_dir.clone();
+        assert_eq!(same, base);
+        let text = fs::read_to_string(root.join("sft-500m-loop.toml")).unwrap();
+        let unknown = text.replacen("seed = 42", "seed = 42\nloss_weighting = \"answer\"", 1);
+        assert!(toml::from_str::<SftConfig>(&unknown).is_err());
+        let token = text.replacen("seed = 42", "seed = 42\nloss_weighting = \"token\"", 1);
+        assert_eq!(toml::from_str::<SftConfig>(&token).unwrap(), base);
     }
 }

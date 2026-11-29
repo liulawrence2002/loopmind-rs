@@ -3,7 +3,9 @@
 //! Each row runs alone with its own sampled loop count, like a pretrain sequence.
 //! A step is the token-mean next-token loss over every supervised target in its
 //! `rows_per_step` rows (assistant content, its `<|im_end|>`, and the final
-//! `<|eos|>`), plus the load-balancing term averaged over rows. Checkpoints use the
+//! `<|eos|>`), plus the load-balancing term averaged over rows. With
+//! `loss_weighting = "row"` the step is instead the mean over rows of each row's own
+//! token-mean loss, so a short answer weighs as much as a long one. Checkpoints use the
 //! pretrain layout, so `--resume`, `sample`, and `chat` read them the same way.
 
 use std::collections::BTreeMap;
@@ -15,7 +17,7 @@ use loopmind_model::{EngineDevice, GenerateOptions, Precision, PretrainEngine};
 use loopmind_tokenizer::{LoopTokenizer, EOS, IM_END, PAD};
 use serde::Serialize;
 
-use crate::config::SftConfig;
+use crate::config::{LossWeighting, SftConfig};
 use crate::run::{
     add_slots, append_log, checkpoint_dir, checkpoint_model, loop_hist, mean, optim_settings,
     read_latest, resolve_checkpoint, save_checkpoint, scale_slots, RUN_LOCK,
@@ -27,8 +29,13 @@ use crate::{RunOverrides, RunSummary, TrainError};
 struct SftLogRow {
     step: u64,
     epoch: u64,
-    /// Token-mean NLL over the step's supervised targets.
+    /// Token-mean NLL over the step's supervised targets, under either
+    /// `loss_weighting`, so runs compare.
     loss: f32,
+    /// Mean over rows of each row's token-mean NLL: what `loss_weighting = "row"`
+    /// trains on. Logged only in that mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_loss: Option<f32>,
     aux: f32,
     lr: f64,
     grad_norm: f32,
@@ -131,6 +138,9 @@ pub fn sft(config: &SftConfig, overrides: &RunOverrides) -> Result<RunSummary, T
         val_rows.len(),
         rows_per_step,
     );
+    if config.loss_weighting == LossWeighting::Row {
+        println!("sft loss weighting: row (each row's mean loss, averaged over the step's rows)");
+    }
     let mut last_loss = 0.0f32;
     let stop_at = if config.total_steps > 0 {
         config.total_steps
@@ -146,17 +156,20 @@ pub fn sft(config: &SftConfig, overrides: &RunOverrides) -> Result<RunSummary, T
         if rows.is_empty() {
             break;
         }
-        let targets: u64 = rows.iter().map(SftBatch::supervised_targets).sum();
-        let token_scale = 1.0 / targets.max(1) as f32;
+        let row_targets: Vec<u64> = rows.iter().map(SftBatch::supervised_targets).collect();
+        let targets: u64 = row_targets.iter().sum();
+        let token_scales = token_scales(config.loss_weighting, &row_targets);
         let aux_scale = 1.0 / rows.len() as f32;
         let mut nll_sum = 0.0f64;
+        let mut row_means = 0.0f64;
         let mut auxes = Vec::with_capacity(rows.len());
         let mut loops = Vec::with_capacity(rows.len());
         let mut slots: Vec<Vec<f32>> = Vec::new();
         let mut step_tokens = 0u64;
-        for row in &rows {
-            let stats = engine.accumulate_sft(row, token_scale, aux_scale)?;
+        for ((row, token_scale), row_targets) in rows.iter().zip(&token_scales).zip(&row_targets) {
+            let stats = engine.accumulate_sft(row, *token_scale, aux_scale)?;
             nll_sum += f64::from(stats.nll_sum);
+            row_means += f64::from(stats.nll_sum) / (*row_targets).max(1) as f64;
             auxes.push(stats.aux);
             loops.extend(stats.loops);
             if slots.is_empty() {
@@ -180,6 +193,10 @@ pub fn sft(config: &SftConfig, overrides: &RunOverrides) -> Result<RunSummary, T
         let elapsed = started.elapsed().as_secs_f64().max(1.0e-9);
         let loss = (nll_sum / targets.max(1) as f64) as f32;
         last_loss = loss;
+        let row_loss = match config.loss_weighting {
+            LossWeighting::Token => None,
+            LossWeighting::Row => Some((row_means / rows.len() as f64) as f32),
+        };
         let mean_loops = if loops.is_empty() {
             0.0
         } else {
@@ -207,6 +224,7 @@ pub fn sft(config: &SftConfig, overrides: &RunOverrides) -> Result<RunSummary, T
             step,
             epoch: cursor.epoch,
             loss,
+            row_loss,
             aux: mean(&auxes),
             lr,
             grad_norm: applied.grad_norm,
@@ -253,6 +271,29 @@ pub fn sft(config: &SftConfig, overrides: &RunOverrides) -> Result<RunSummary, T
         precision: engine.precision().to_string(),
         device: engine.device_name().to_string(),
     })
+}
+
+/// What each row's masked NLL sum is multiplied by before backward. The step's gradient
+/// is the sum over rows, so these are the rows' weights.
+///
+/// `Token`: one over the step's supervised targets, for every row, so the step is the
+/// mean over targets and a row's weight grows with its answer. `Row`: one over (rows in
+/// the step times that row's targets), so the step is the mean over rows of each row's
+/// mean, and every row's total weight is one over the rows in the step.
+fn token_scales(weighting: LossWeighting, row_targets: &[u64]) -> Vec<f32> {
+    match weighting {
+        LossWeighting::Token => {
+            let targets: u64 = row_targets.iter().sum();
+            vec![1.0 / targets.max(1) as f32; row_targets.len()]
+        }
+        LossWeighting::Row => {
+            let rows = row_targets.len() as f32;
+            row_targets
+                .iter()
+                .map(|targets| 1.0 / (rows * (*targets).max(1) as f32))
+                .collect()
+        }
+    }
 }
 
 /// Token-mean masked loss over the validation rows at each fixed `r`.
@@ -460,6 +501,7 @@ pub(crate) mod tests {
             peak_tflops: 1.0,
             pad_multiple: 4,
             val_loops: vec![1, 4],
+            loss_weighting: LossWeighting::Token,
             optim: optim(1.0e-2),
             batch: SftBatchConfig { rows_per_step: 3 },
             log: SftLogConfig {
@@ -478,6 +520,109 @@ pub(crate) mod tests {
             .lines()
             .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()[key].clone())
             .collect()
+    }
+
+    #[test]
+    fn token_weighting_is_one_scale_and_row_weighting_gives_every_row_the_same_weight() {
+        // A row with 2 supervised targets and a row with 20.
+        let targets = [2u64, 20];
+        let token = token_scales(LossWeighting::Token, &targets);
+        // Today's scale, computed the way the step always computed it.
+        let total: u64 = targets.iter().sum();
+        assert_eq!(token, vec![1.0 / total.max(1) as f32; 2]);
+        // Under it the long row carries ten times the weight of the short one.
+        assert_eq!(token[1] * 20.0, 10.0 * (token[0] * 2.0));
+
+        let row = token_scales(LossWeighting::Row, &targets);
+        assert_eq!(row, vec![1.0 / (2.0 * 2.0), 1.0 / (2.0 * 20.0)]);
+        // Each row's total weight (scale times targets) is one over the rows in the step.
+        assert_eq!(row[0] * 2.0, 0.5);
+        assert!((row[1] * 20.0 - 0.5).abs() < 1.0e-7);
+        // Rows of equal length weigh the same under both, with the same scale.
+        assert_eq!(
+            token_scales(LossWeighting::Token, &[4, 4, 4]),
+            token_scales(LossWeighting::Row, &[4, 4, 4])
+        );
+        // A row with nothing to train on does not divide by zero.
+        assert!(token_scales(LossWeighting::Row, &[0, 5])
+            .iter()
+            .all(|scale| scale.is_finite()));
+        assert!(token_scales(LossWeighting::Token, &[0, 0])[0].is_finite());
+        assert_eq!(LossWeighting::default(), LossWeighting::Token);
+    }
+
+    /// Six rows whose answers are 1, 2, 3, 6, 9, and 12 tokens, each closed by two more
+    /// supervised tokens.
+    fn uneven_rows(root: &Path) {
+        let rows: Vec<SftRow> = [1usize, 2, 3, 6, 9, 12]
+            .iter()
+            .enumerate()
+            .map(|(row, answer)| {
+                let mut tokens = vec![0, 3, 20 + row as u16, 4, 3, 7];
+                tokens.extend((0..*answer).map(|token| 40 + row as u16 + token as u16));
+                tokens.extend([4, 1]);
+                let mut mask = vec![0u8; 6];
+                mask.extend(vec![1u8; answer + 2]);
+                SftRow { tokens, mask }
+            })
+            .collect();
+        write_sft_shard(&root.join("sft/train/sft-00000.bin"), &rows).unwrap();
+    }
+
+    #[test]
+    fn row_weighting_changes_the_step_only_when_rows_differ_in_length() {
+        let root = std::env::temp_dir().join(format!("loopmind-sft-weight-{}", std::process::id()));
+        let base = sft_fixture(&root);
+        let overrides = RunOverrides {
+            resume: false,
+            max_steps: Some(4),
+            device: None,
+        };
+        let run = |name: &str, weighting: LossWeighting| {
+            let mut config = base.clone();
+            config.run_dir = root.join(name);
+            config.loss_weighting = weighting;
+            config.log.val_every = 0;
+            config.log.samples = 0;
+            sft(&config, &overrides).unwrap();
+            let metrics = config.run_dir.join("metrics.jsonl");
+            let floats = |key: &str| -> Vec<f64> {
+                column(&metrics, key)
+                    .iter()
+                    .map(|value| value.as_f64().unwrap())
+                    .collect()
+            };
+            (
+                floats("loss"),
+                floats("grad_norm"),
+                column(&metrics, "row_loss"),
+            )
+        };
+        // The fixture's rows all have 4 targets, so both weightings are the same step.
+        let (token_loss, token_grad, token_row_loss) = run("even-token", LossWeighting::Token);
+        let (row_loss, row_grad, logged) = run("even-row", LossWeighting::Row);
+        assert_eq!(token_loss, row_loss);
+        assert_eq!(token_grad, row_grad);
+        // Token runs log what they always logged; row runs add the mean of row means.
+        assert!(token_row_loss.iter().all(serde_json::Value::is_null));
+        for (loss, row_mean) in row_loss.iter().zip(&logged) {
+            assert!((loss - row_mean.as_f64().unwrap()).abs() < 1.0e-4);
+        }
+
+        uneven_rows(&root);
+        let (token_loss, token_grad, _) = run("uneven-token", LossWeighting::Token);
+        let (row_loss, row_grad, logged) = run("uneven-row", LossWeighting::Row);
+        // Step 1 starts from the same weights and sees the same rows, so the logged
+        // token-mean loss is the same. The gradient is not: short rows now count as much
+        // as long ones.
+        assert_eq!(token_loss[0], row_loss[0]);
+        assert!(
+            (token_grad[0] - row_grad[0]).abs() > 1.0e-4 * token_grad[0],
+            "{token_grad:?} vs {row_grad:?}"
+        );
+        assert_ne!(token_loss[1..], row_loss[1..]);
+        assert!((logged[0].as_f64().unwrap() - row_loss[0]).abs() > 1.0e-4);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
