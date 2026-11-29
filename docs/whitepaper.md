@@ -259,6 +259,10 @@ Held-out loss at 50M tokens on the full validation split.
 | Full backpropagation, cap 8 | 4.328 | 4.220 | **4.195** | 4.224 | 4.291 | 4.375 | 57.1% |
 | Loop mean 2 | 4.221 | **4.188** | 4.216 | 4.290 | 4.392 | 4.498 | 56.7% (at r = 2) |
 
+![Held-out loss by loop count for four training recipes at 50M tokens](figures/fig-recipe-50m.svg)
+
+*Figure 1. Held-out loss by loop count at inference, for the original design, each of two ablations, and the two together (from the round-two control below). The dashed line is the same parameters run once. Only the state-normalized model with a variable loop count goes below it.*
+
 - **Normalizing the state turns the result around.** With `s = RMSNorm(Core(s) + e)`, the looped model reaches 4.089: 0.111 better than without it, and 0.049 better than the same parameters run once. It cost 256 parameters. The lead appeared after step 300 of 1,526 and grew.
 - **It also flattens the loop curve.** At `r = 32` the normalized model is 0.073 above its best; the original was 0.175 above. Its best is still at the training mean.
 - **A fixed loop count buys accuracy at that count and loses the dial.** It is 0.035 better at `r = 4` and far worse everywhere else (4.869 at `r = 1`).

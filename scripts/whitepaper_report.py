@@ -340,6 +340,14 @@ def main() -> None:
         ("Fixed loop count of 4", "wp-abl-fixed4"),
         ("Gradients through all passes, capped at 8", "wp-abl-fullbptt"),
         ("Loop mean 2", "wp-abl-loop2")])
+    recipe = [("As designed", "wp-loop4"), ("State norm", "wp-abl-statenorm"),
+              ("Fixed loops", "wp-abl-fixed4"), ("Fixed loops + state norm", "wp-r2-base")]
+    recipe_series = [(label, by_loops(held_out(stage)["loss"])) for label, stage in recipe if held_out(stage)]
+    once = held_out("wp-noloop")
+    if len(recipe_series) > 1:
+        line_chart(WP / "fig-recipe-50m.svg", "Held-out loss by loop count: four training recipes, 50M tokens (lower is better)",
+                   "loops at inference (r)", "loss, nats per token", recipe_series,
+                   [("No recurrence", once["loss"]["r1"])] if once else [], log2=True, fmt="{:.3f}")
     if ablation_rows:
         out += ["## Recipe ablations at 50M tokens", "",
                 "Each ablation is LoopMind (loop mean 4) with one change, trained and scored like the 50M runs above. "
@@ -499,6 +507,15 @@ def main() -> None:
                     answer = sample.get("answer", sample.get("text", ""))
                     out += [f"**{prompt}**", "", "```text", str(answer)[:600], "```", ""]
         out.append("")
+
+    # The paper embeds the figures from docs/figures, which is tracked.
+    figures = ROOT / "docs" / "figures"
+    figures.mkdir(exist_ok=True)
+    for figure in sorted(WP.glob("fig-*.svg")):
+        text = figure.read_text()
+        target = figures / figure.name
+        if not target.exists() or target.read_text() != text:
+            target.write_text(text)
 
     (WP / "results.md").write_text("\n".join(out) + "\n")
     print(WP / "results.md")
