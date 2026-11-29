@@ -118,9 +118,54 @@ def base_overrides() -> tuple[list[str], list[str]]:
     return overrides, notes
 
 
-def variant_overrides(stage: str, base: list[str]) -> list[str]:
+def plan():
+    """What the base control decided for the variants trained after it, or None while the
+    control has no result (docs/whitepaper.md, Section 4.6).
+
+    `fixed`: the fixed loop count stays unless the control is more than 0.01 worse than
+    state normalization alone. `wide`: eight active experts stay only if the top-8 run has
+    a lower loss than the control.
+    """
+    control, norm, wide = loss("wp-r2-base"), loss("wp-abl-statenorm"), loss("wp-r2-w8")
+    if control is None:
+        return None
+    return {
+        "fixed": norm is None or control <= norm + 0.01,
+        "wide": wide is not None and wide < control,
+    }
+
+
+def original_overrides(stage: str, base: list[str]) -> list[str]:
+    """A variant as first defined: the base plus its own settings."""
     kept = [item for item in base if not (stage in NO_STATE_NORM and item.startswith("state_norm"))]
     return merge(kept, VARIANTS[stage])
+
+
+def planned_base(base: list[str]) -> list[str]:
+    """The base the variants after the control start from."""
+    decided = plan()
+    if decided is None or decided["fixed"]:
+        return base
+    return [item for item in base if not item.startswith("fixed_loops")]
+
+
+def variant_overrides(stage: str, base: list[str]) -> list[str]:
+    """A variant's settings. The control and the top-8 run are as first defined; the rest
+    follow what the control decided."""
+    decided = plan()
+    if decided is None or stage in ("wp-r2-base", "wp-r2-w8"):
+        return original_overrides(stage, base)
+    kept = [item for item in planned_base(base) if not (stage in NO_STATE_NORM and item.startswith("state_norm"))]
+    own = [item for item in VARIANTS[stage] if decided["wide"] or item not in WIDE]
+    return merge(kept, own)
+
+
+def stage_name(stage: str, base: list[str]) -> str:
+    """`wp-r2-X` while X is as first defined, and `wp-r2b-X` once the control changed it,
+    so a run's name always says which settings it had."""
+    if sorted(variant_overrides(stage, base)) == sorted(original_overrides(stage, base)):
+        return stage
+    return stage.replace("wp-r2-", "wp-r2b-", 1)
 
 
 def merge(first: list[str], second: list[str]) -> list[str]:
@@ -132,12 +177,24 @@ def merge(first: list[str], second: list[str]) -> list[str]:
     return [f"{key}={value}" for key, value in values.items()]
 
 
-def final_choice(base: list[str]) -> tuple[list[str], str, list[str]]:
+def final_choice(first_base: list[str]) -> tuple[list[str], str, list[str]]:
     """(settings for the long run, the stage that already has them or '', notes)."""
     margin, gap = threshold()
     notes = [f"threshold T = {margin:.3f} (seed gap {gap:.3f})"]
+    decided = plan()
+    if decided is not None:
+        notes.append(f"after the control: fixed loops {'kept' if decided['fixed'] else 'dropped'}, "
+                     f"{'8' if decided['wide'] else '2'} active experts in the later variants")
+    base = planned_base(first_base)
+    named = {stage: stage_name(stage, first_base) for stage in VARIANTS}
     # The incumbent is the best run made of base settings alone.
-    incumbents = [stage for stage in (REFERENCE, "wp-abl-fixed4", "wp-abl-statenorm") if loss(stage) is not None]
+    trained_as = {
+        "wp-loop4": [],
+        "wp-abl-fixed4": ["fixed_loops=true"],
+        "wp-abl-statenorm": ["state_norm=true"],
+        "wp-r2-base": original_overrides("wp-r2-base", first_base),
+    }
+    incumbents = [stage for stage in trained_as if loss(stage) is not None]
     incumbent = min(incumbents, key=loss)
     chosen, extra = incumbent, []
     notes.append(f"start from {incumbent} at {loss(incumbent):.3f}")
@@ -146,39 +203,46 @@ def final_choice(base: list[str]) -> tuple[list[str], str, list[str]]:
         chosen, extra = "wp-r2-w8", list(WIDE)
         notes.append(f"top-8 adopted at {loss('wp-r2-w8'):.3f}")
     # Routing, recipe, deep supervision, balance: each must beat the current choice by T.
-    routing = [stage for stage in ("wp-r2-soft", "wp-r2-sampled") if beats(stage, chosen, margin)]
-    recipe = [stage for stage in ("wp-r2-plain4", "wp-r2-plain2") if beats(stage, chosen, margin)]
-    singles = [stage for stage in ("wp-r2-deep", "wp-r2-balance") if beats(stage, chosen, margin)]
+    def winners(stages):
+        return [stage for stage in stages if beats(named[stage], chosen, margin)]
+
+    def run_loss(stage):
+        return loss(named[stage])
+
+    routing = winners(("wp-r2-soft", "wp-r2-sampled"))
+    recipe = winners(("wp-r2-plain4", "wp-r2-plain2"))
+    singles = winners(("wp-r2-deep", "wp-r2-balance"))
     picked = []
     if routing:
-        picked.append(min(routing, key=loss))
+        picked.append(min(routing, key=run_loss))
     if recipe:
         # Two loops are cheaper: prefer them unless four loops are better by T.
-        if "wp-r2-plain2" in recipe and not ("wp-r2-plain4" in recipe and beats("wp-r2-plain4", "wp-r2-plain2", margin)):
+        four_better = "wp-r2-plain4" in recipe and beats(named["wp-r2-plain4"], named["wp-r2-plain2"], margin)
+        if "wp-r2-plain2" in recipe and not four_better:
             picked.append("wp-r2-plain2")
         else:
-            picked.append(min(recipe, key=loss))
+            picked.append(min(recipe, key=run_loss))
     picked += singles
     for stage in picked:
-        notes.append(f"{stage} adopted at {loss(stage):.3f}")
-    settings = merge(base, extra)
-    for stage in picked:
-        # A variant's evidence is for all of its settings, eight active experts included.
-        settings = merge(settings, VARIANTS[stage])
-        if stage in NO_STATE_NORM:
-            settings = [item for item in settings if not item.startswith("state_norm")]
+        notes.append(f"{named[stage]} adopted at {run_loss(stage):.3f}")
     if not picked:
         if chosen == "wp-r2-w8":
-            return settings, chosen, notes
-        # The base may combine ablations that were only ever trained apart.
-        trained_as = {"wp-loop4": [], "wp-abl-fixed4": ["fixed_loops=true"], "wp-abl-statenorm": ["state_norm=true"]}
+            return original_overrides("wp-r2-w8", first_base), chosen, notes
+        # The base may combine settings that were only ever trained apart.
+        settings = merge(base, extra)
         same = sorted(settings) == sorted(trained_as[incumbent])
         if not same:
-            notes.append("the base combines settings that were trained apart: one more run")
+            notes.append(f"the base is not the incumbent's own settings: {' '.join(settings)}")
         return settings, incumbent if same else "", notes
     if len(picked) == 1:
-        # One change beyond the width: that variant was trained as it is.
-        return variant_overrides(picked[0], base), picked[0], notes
+        # One change: that variant was trained as it is.
+        return variant_overrides(picked[0], first_base), named[picked[0]], notes
+    # A variant's evidence is for all of its settings.
+    settings = merge(base, extra)
+    for stage in picked:
+        settings = merge(settings, variant_overrides(stage, first_base))
+        if stage in NO_STATE_NORM:
+            settings = [item for item in settings if not item.startswith("state_norm")]
     notes.append("the chosen combination has not been trained: one more run")
     return settings, "", notes
 
@@ -205,7 +269,7 @@ def main() -> None:
         # stage, then its settings, one variant per line, for the shell to loop over.
         base = read_base()
         for stage in VARIANTS:
-            print(stage, " ".join(variant_overrides(stage, base)))
+            print(stage_name(stage, base), " ".join(variant_overrides(stage, base)))
     elif command == "twin":
         # The no-loop twin of a settings list given as arguments.
         print(" ".join(merge(sys.argv[2:], NO_LOOP)))

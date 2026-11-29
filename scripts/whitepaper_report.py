@@ -307,18 +307,19 @@ def main() -> None:
                 "Each ablation is LoopMind (loop mean 4) with one change, trained and scored like the 50M runs above. "
                 "Held-out loss on the full validation split by r. BLiMP and the easy-question set (chance 25%) "
                 "are at the best loop count.", ""] + header + references + ablation_rows + [""]
-    round_two = variant_rows([
-        ("Second seed of the no-recurrence model", "wp-noloop-s7"),
-        ("The base alone (control)", "wp-r2-base"),
-        ("Top-8 experts", "wp-r2-w8"),
-        ("Top-8 experts, no loop", "wp-r2-w8-noloop"),
-        ("Soft routing", "wp-r2-soft"),
-        ("Sampled routing in training", "wp-r2-sampled"),
-        ("Plain recipe, 4 loops", "wp-r2-plain4"),
-        ("Plain recipe, 2 loops", "wp-r2-plain2"),
-        ("Deep supervision", "wp-r2-deep"),
-        ("Averaged balance loss", "wp-r2-balance"),
-        ("Chosen combination", "wp-r2-combo")])
+    # A variant trained after the base control carries the name wp-r2b-X when the control
+    # changed its settings (scripts/whitepaper_select.py); both names are listed.
+    later = [("Soft routing", "soft"), ("Sampled routing in training", "sampled"),
+             ("Plain recipe, 4 loops", "plain4"), ("Plain recipe, 2 loops", "plain2"),
+             ("Deep supervision", "deep"), ("Averaged balance loss", "balance")]
+    round_two = variant_rows(
+        [("Second seed of the no-recurrence model", "wp-noloop-s7"),
+         ("The base alone (control)", "wp-r2-base"),
+         ("Top-8 experts", "wp-r2-w8"),
+         ("Top-8 experts, no loop", "wp-r2-w8-noloop")]
+        + [(label, f"wp-r2-{name}") for label, name in later]
+        + [(f"{label}, as revised after the control", f"wp-r2b-{name}") for label, name in later]
+        + [("Chosen combination", "wp-r2-combo")])
     if round_two:
         base = picked.get("R2_BASE", "").strip("'") or "nothing"
         chosen = picked.get("R2_SETTINGS", "").strip("'")
