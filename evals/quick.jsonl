@@ -1,0 +1,400 @@
+{"id": "quick-capitals-001", "task": "quick", "context": "Question: What is the capital of France?\nAnswer:", "choices": [" Rome", " Madrid", " Paris", " London"], "label": 2}
+{"id": "quick-capitals-002", "task": "quick", "context": "Question: What is the capital of Japan?\nAnswer:", "choices": [" Tokyo", " Beijing", " Seoul", " Bangkok"], "label": 0}
+{"id": "quick-capitals-003", "task": "quick", "context": "Question: What is the capital of Italy?\nAnswer:", "choices": [" Athens", " Venice", " Rome", " Milan"], "label": 2}
+{"id": "quick-capitals-004", "task": "quick", "context": "Question: What is the capital of Spain?\nAnswer:", "choices": [" Paris", " Barcelona", " Lisbon", " Madrid"], "label": 3}
+{"id": "quick-capitals-005", "task": "quick", "context": "Question: What is the capital of Germany?\nAnswer:", "choices": [" Munich", " Berlin", " Hamburg", " Vienna"], "label": 1}
+{"id": "quick-capitals-006", "task": "quick", "context": "Question: What is the capital of Russia?\nAnswer:", "choices": [" Warsaw", " Helsinki", " Berlin", " Moscow"], "label": 3}
+{"id": "quick-capitals-007", "task": "quick", "context": "Question: What is the capital of China?\nAnswer:", "choices": [" Tokyo", " Seoul", " Shanghai", " Beijing"], "label": 3}
+{"id": "quick-capitals-008", "task": "quick", "context": "Question: What is the capital of England?\nAnswer:", "choices": [" Dublin", " Liverpool", " Paris", " London"], "label": 3}
+{"id": "quick-capitals-009", "task": "quick", "context": "Question: What is the capital of Canada?\nAnswer:", "choices": [" Ottawa", " Toronto", " Montreal", " Vancouver"], "label": 0}
+{"id": "quick-capitals-010", "task": "quick", "context": "Question: What is the capital of Australia?\nAnswer:", "choices": [" Melbourne", " Sydney", " Perth", " Canberra"], "label": 3}
+{"id": "quick-capitals-011", "task": "quick", "context": "Question: What is the capital of Greece?\nAnswer:", "choices": [" Istanbul", " Rome", " Cairo", " Athens"], "label": 3}
+{"id": "quick-capitals-012", "task": "quick", "context": "Question: What is the capital of Ireland?\nAnswer:", "choices": [" Dublin", " Glasgow", " Cardiff", " London"], "label": 0}
+{"id": "quick-capitals-013", "task": "quick", "context": "Question: What is the capital of Portugal?\nAnswer:", "choices": [" Madrid", " Porto", " Lisbon", " Rome"], "label": 2}
+{"id": "quick-capitals-014", "task": "quick", "context": "Question: What is the capital of Poland?\nAnswer:", "choices": [" Vienna", " Warsaw", " Moscow", " Prague"], "label": 1}
+{"id": "quick-capitals-015", "task": "quick", "context": "Question: What is the capital of Austria?\nAnswer:", "choices": [" Berlin", " Zurich", " Vienna", " Prague"], "label": 2}
+{"id": "quick-capitals-016", "task": "quick", "context": "Question: What is the capital of Sweden?\nAnswer:", "choices": [" Helsinki", " Stockholm", " Copenhagen", " Oslo"], "label": 1}
+{"id": "quick-capitals-017", "task": "quick", "context": "Question: What is the capital of Norway?\nAnswer:", "choices": [" Berlin", " Stockholm", " Oslo", " Dublin"], "label": 2}
+{"id": "quick-capitals-018", "task": "quick", "context": "Question: What is the capital of Cuba?\nAnswer:", "choices": [" Lima", " Madrid", " Kingston", " Havana"], "label": 3}
+{"id": "quick-capitals-019", "task": "quick", "context": "Question: What is the capital of Peru?\nAnswer:", "choices": [" Quito", " Lima", " Santiago", " Havana"], "label": 1}
+{"id": "quick-capitals-020", "task": "quick", "context": "Question: What is the capital of Finland?\nAnswer:", "choices": [" Warsaw", " Stockholm", " Moscow", " Helsinki"], "label": 3}
+{"id": "quick-capitals-021", "task": "quick", "context": "Question: What is the capital of South Korea?\nAnswer:", "choices": [" Seoul", " Tokyo", " Busan", " Beijing"], "label": 0}
+{"id": "quick-capitals-022", "task": "quick", "context": "Question: What is the capital of Thailand?\nAnswer:", "choices": [" Jakarta", " Bangkok", " Manila", " Hanoi"], "label": 1}
+{"id": "quick-capitals-023", "task": "quick", "context": "Question: What is the capital of Turkey?\nAnswer:", "choices": [" Cairo", " Athens", " Istanbul", " Ankara"], "label": 3}
+{"id": "quick-capitals-024", "task": "quick", "context": "Question: What is the capital of Kenya?\nAnswer:", "choices": [" Nairobi", " Cairo", " Accra", " Lagos"], "label": 0}
+{"id": "quick-capitals-025", "task": "quick", "context": "Question: What is the capital of Denmark?\nAnswer:", "choices": [" Amsterdam", " Stockholm", " Copenhagen", " Helsinki"], "label": 2}
+{"id": "quick-capitals-026", "task": "quick", "context": "Question: What is the capital of Belgium?\nAnswer:", "choices": [" Geneva", " Paris", " Brussels", " Amsterdam"], "label": 2}
+{"id": "quick-capitals-027", "task": "quick", "context": "Question: What is the capital of Hungary?\nAnswer:", "choices": [" Budapest", " Vienna", " Prague", " Bucharest"], "label": 0}
+{"id": "quick-capitals-028", "task": "quick", "context": "Question: What is the capital of Vietnam?\nAnswer:", "choices": [" Bangkok", " Manila", " Hanoi", " Seoul"], "label": 2}
+{"id": "quick-capitals-029", "task": "quick", "context": "Question: Which country is the city of New York in?\nAnswer:", "choices": [" United States", " Saudi Arabia", " South Africa", " United Kingdom"], "label": 0}
+{"id": "quick-capitals-030", "task": "quick", "context": "Question: Which country is the city of Sydney in?\nAnswer:", "choices": [" Australia", " Ireland", " England", " Austria"], "label": 0}
+{"id": "quick-capitals-031", "task": "quick", "context": "Question: Which country is the city of Toronto in?\nAnswer:", "choices": [" Brazil", " Canada", " France", " Mexico"], "label": 1}
+{"id": "quick-capitals-032", "task": "quick", "context": "Question: Which country is the city of Rio de Janeiro in?\nAnswer:", "choices": [" Spain", " Brazil", " Mexico", " Portugal"], "label": 1}
+{"id": "quick-capitals-033", "task": "quick", "context": "Question: Which country is the city of Mumbai in?\nAnswer:", "choices": [" Japan", " China", " India", " Egypt"], "label": 2}
+{"id": "quick-capitals-034", "task": "quick", "context": "Question: Which country is the city of Shanghai in?\nAnswer:", "choices": [" Japan", " China", " Vietnam", " India"], "label": 1}
+{"id": "quick-capitals-035", "task": "quick", "context": "Question: Which country is the city of Cairo in?\nAnswer:", "choices": [" Egypt", " Greece", " Kenya", " Turkey"], "label": 0}
+{"id": "quick-capitals-036", "task": "quick", "context": "Question: Which country is the city of Venice in?\nAnswer:", "choices": [" Italy", " Greece", " Spain", " France"], "label": 0}
+{"id": "quick-capitals-037", "task": "quick", "context": "Question: Which country is the city of Barcelona in?\nAnswer:", "choices": [" Italy", " Portugal", " Spain", " Mexico"], "label": 2}
+{"id": "quick-capitals-038", "task": "quick", "context": "Question: Which country is the city of Munich in?\nAnswer:", "choices": [" Sweden", " Poland", " Austria", " Germany"], "label": 3}
+{"id": "quick-capitals-039", "task": "quick", "context": "Question: Which country is the city of Istanbul in?\nAnswer:", "choices": [" Iran", " Turkey", " Egypt", " Greece"], "label": 1}
+{"id": "quick-capitals-040", "task": "quick", "context": "Question: Which country is the city of Amsterdam in?\nAnswer:", "choices": [" Germany", " Denmark", " Belgium", " Netherlands"], "label": 3}
+{"id": "quick-capitals-041", "task": "quick", "context": "Question: Which country is the city of Kyoto in?\nAnswer:", "choices": [" Japan", " China", " Vietnam", " Thailand"], "label": 0}
+{"id": "quick-capitals-042", "task": "quick", "context": "Question: Which country is the city of Liverpool in?\nAnswer:", "choices": [" Wales", " England", " Scotland", " Ireland"], "label": 1}
+{"id": "quick-capitals-043", "task": "quick", "context": "Question: Which country is the city of Glasgow in?\nAnswer:", "choices": [" Ireland", " Scotland", " England", " Wales"], "label": 1}
+{"id": "quick-capitals-044", "task": "quick", "context": "Question: Which country is the city of Cape Town in?\nAnswer:", "choices": [" South Africa", " Sri Lanka", " South Korea", " New Zealand"], "label": 0}
+{"id": "quick-capitals-045", "task": "quick", "context": "Question: Which country is the city of Lagos in?\nAnswer:", "choices": [" Ghana", " Egypt", " Nigeria", " Kenya"], "label": 2}
+{"id": "quick-capitals-046", "task": "quick", "context": "Question: Which country is the city of Buenos Aires in?\nAnswer:", "choices": [" Colombia", " Venezuela", " Portugal", " Argentina"], "label": 3}
+{"id": "quick-capitals-047", "task": "quick", "context": "Question: Which country is the city of Auckland in?\nAnswer:", "choices": [" South Africa", " New Zealand", " United States", " Costa Rica"], "label": 1}
+{"id": "quick-capitals-048", "task": "quick", "context": "Question: Which country is the city of Casablanca in?\nAnswer:", "choices": [" Mexico", " Morocco", " Nigeria", " Turkey"], "label": 1}
+{"id": "quick-capitals-049", "task": "quick", "context": "Question: Which country is the city of Jakarta in?\nAnswer:", "choices": [" Indonesia", " Thailand", " Vietnam", " Malaysia"], "label": 0}
+{"id": "quick-capitals-050", "task": "quick", "context": "Question: Which country is the city of Geneva in?\nAnswer:", "choices": [" Luxembourg", " Portugal", " Switzerland", " Netherlands"], "label": 2}
+{"id": "quick-science-001", "task": "quick", "context": "Question: Which planet do we live on?\nAnswer:", "choices": [" Earth", " Venus", " Jupiter", " Mars"], "label": 0}
+{"id": "quick-science-002", "task": "quick", "context": "Question: What kind of object is the Sun?\nAnswer:", "choices": [" comet", " moon", " star", " planet"], "label": 2}
+{"id": "quick-science-003", "task": "quick", "context": "Question: How many legs does an insect have?\nAnswer:", "choices": [" 6", " 10", " 4", " 8"], "label": 0}
+{"id": "quick-science-004", "task": "quick", "context": "Question: What do green plants need from the Sun to make food?\nAnswer:", "choices": [" sound", " salt", " light", " wind"], "label": 2}
+{"id": "quick-science-005", "task": "quick", "context": "Question: What is frozen water called?\nAnswer:", "choices": [" mist", " ice", " steam", " sand"], "label": 1}
+{"id": "quick-science-006", "task": "quick", "context": "Question: What gas do people need to breathe to stay alive?\nAnswer:", "choices": [" helium", " hydrogen", " methane", " oxygen"], "label": 3}
+{"id": "quick-science-007", "task": "quick", "context": "Question: What does the Earth move around once each year?\nAnswer:", "choices": [" the Moon", " the clouds", " the stars", " the Sun"], "label": 3}
+{"id": "quick-science-008", "task": "quick", "context": "Question: What does the Moon travel around?\nAnswer:", "choices": [" Mars", " Earth", " Venus", " Saturn"], "label": 1}
+{"id": "quick-science-009", "task": "quick", "context": "Question: What force pulls things down toward the ground?\nAnswer:", "choices": [" pressure", " friction", " gravity", " magnetism"], "label": 2}
+{"id": "quick-science-010", "task": "quick", "context": "Question: What are drops of water falling from clouds called?\nAnswer:", "choices": [" smoke", " wind", " fog", " rain"], "label": 3}
+{"id": "quick-science-011", "task": "quick", "context": "Question: Which part of a plant grows under the ground?\nAnswer:", "choices": [" petals", " flowers", " leaves", " roots"], "label": 3}
+{"id": "quick-science-012", "task": "quick", "context": "Question: Which planet is known as the Red Planet?\nAnswer:", "choices": [" Saturn", " Venus", " Mars", " Neptune"], "label": 2}
+{"id": "quick-science-013", "task": "quick", "context": "Question: Which planet is famous for its large rings?\nAnswer:", "choices": [" Mercury", " Saturn", " Mars", " Venus"], "label": 1}
+{"id": "quick-science-014", "task": "quick", "context": "Question: Which is the largest planet in our solar system?\nAnswer:", "choices": [" Jupiter", " Earth", " Mars", " Venus"], "label": 0}
+{"id": "quick-science-015", "task": "quick", "context": "Question: Which planet is closest to the Sun?\nAnswer:", "choices": [" Venus", " Neptune", " Mars", " Mercury"], "label": 3}
+{"id": "quick-science-016", "task": "quick", "context": "Question: What does water turn into when it boils?\nAnswer:", "choices": [" steam", " stone", " snow", " ice"], "label": 0}
+{"id": "quick-science-017", "task": "quick", "context": "Question: At how many degrees Celsius does water freeze?\nAnswer:", "choices": [" 50", " 100", " 10", " 0"], "label": 3}
+{"id": "quick-science-018", "task": "quick", "context": "Question: At how many degrees Celsius does water boil?\nAnswer:", "choices": [" 10", " 50", " 200", " 100"], "label": 3}
+{"id": "quick-science-019", "task": "quick", "context": "Question: Which organ pumps blood around your body?\nAnswer:", "choices": [" lungs", " liver", " brain", " heart"], "label": 3}
+{"id": "quick-science-020", "task": "quick", "context": "Question: Which organ do you use to think?\nAnswer:", "choices": [" kidney", " brain", " heart", " stomach"], "label": 1}
+{"id": "quick-science-021", "task": "quick", "context": "Question: Which organs do you use to breathe?\nAnswer:", "choices": [" ears", " lungs", " kidneys", " eyes"], "label": 1}
+{"id": "quick-science-022", "task": "quick", "context": "Question: What is your skeleton made of?\nAnswer:", "choices": [" hair", " muscles", " bones", " skin"], "label": 2}
+{"id": "quick-science-023", "task": "quick", "context": "Question: Which state of matter is a rock?\nAnswer:", "choices": [" liquid", " plasma", " gas", " solid"], "label": 3}
+{"id": "quick-science-024", "task": "quick", "context": "Question: Which state of matter is milk?\nAnswer:", "choices": [" plasma", " solid", " liquid", " gas"], "label": 2}
+{"id": "quick-science-025", "task": "quick", "context": "Question: Which state of matter is the air we breathe?\nAnswer:", "choices": [" solid", " gas", " liquid", " plasma"], "label": 1}
+{"id": "quick-science-026", "task": "quick", "context": "Question: Which metal does a magnet attract?\nAnswer:", "choices": [" iron", " silver", " gold", " copper"], "label": 0}
+{"id": "quick-science-027", "task": "quick", "context": "Question: What covers most of the Earth's surface?\nAnswer:", "choices": [" water", " grass", " sand", " ice"], "label": 0}
+{"id": "quick-science-028", "task": "quick", "context": "Question: What do most plants grow from?\nAnswer:", "choices": [" stones", " seeds", " shells", " feathers"], "label": 1}
+{"id": "quick-science-029", "task": "quick", "context": "Question: What are the flat green parts of a tree called?\nAnswer:", "choices": [" seeds", " roots", " trunks", " leaves"], "label": 3}
+{"id": "quick-science-030", "task": "quick", "context": "Question: What is the hard outer covering of a tree trunk called?\nAnswer:", "choices": [" bark", " root", " petal", " leaf"], "label": 0}
+{"id": "quick-science-031", "task": "quick", "context": "Question: What tool makes faraway stars look bigger?\nAnswer:", "choices": [" compass", " thermometer", " telescope", " microscope"], "label": 2}
+{"id": "quick-science-032", "task": "quick", "context": "Question: What tool measures how hot or cold something is?\nAnswer:", "choices": [" compass", " thermometer", " telescope", " microscope"], "label": 1}
+{"id": "quick-science-033", "task": "quick", "context": "Question: What tool do scientists use to see very tiny things?\nAnswer:", "choices": [" microscope", " compass", " thermometer", " telescope"], "label": 0}
+{"id": "quick-science-034", "task": "quick", "context": "Question: What tool shows which way is north?\nAnswer:", "choices": [" ruler", " hammer", " compass", " scale"], "label": 2}
+{"id": "quick-science-035", "task": "quick", "context": "Question: What are animals that eat only plants called?\nAnswer:", "choices": [" herbivores", " omnivores", " carnivores", " predators"], "label": 0}
+{"id": "quick-science-036", "task": "quick", "context": "Question: What is the largest ocean on Earth?\nAnswer:", "choices": [" Arctic", " Indian", " Pacific", " Atlantic"], "label": 2}
+{"id": "quick-science-037", "task": "quick", "context": "Question: What are the tiny building blocks of all matter called?\nAnswer:", "choices": [" cells", " seeds", " atoms", " grains"], "label": 2}
+{"id": "quick-science-038", "task": "quick", "context": "Question: What hot liquid rock comes out of a volcano?\nAnswer:", "choices": [" clay", " lava", " coal", " sand"], "label": 1}
+{"id": "quick-science-039", "task": "quick", "context": "Question: What is the bright flash in the sky during a storm called?\nAnswer:", "choices": [" lightning", " rainbow", " thunder", " sunshine"], "label": 0}
+{"id": "quick-science-040", "task": "quick", "context": "Question: What is the loud sound that follows lightning called?\nAnswer:", "choices": [" hail", " echo", " thunder", " breeze"], "label": 2}
+{"id": "quick-science-041", "task": "quick", "context": "Question: What colorful arc appears when the sun shines through rain?\nAnswer:", "choices": [" eclipse", " rainbow", " tornado", " comet"], "label": 1}
+{"id": "quick-science-042", "task": "quick", "context": "Question: What is a very long time without rain called?\nAnswer:", "choices": [" storm", " drought", " blizzard", " flood"], "label": 1}
+{"id": "quick-science-043", "task": "quick", "context": "Question: What is it called when the ground suddenly shakes?\nAnswer:", "choices": [" earthquake", " hurricane", " avalanche", " tornado"], "label": 0}
+{"id": "quick-science-044", "task": "quick", "context": "Question: Which organ breaks down the food you eat?\nAnswer:", "choices": [" heart", " lungs", " stomach", " brain"], "label": 2}
+{"id": "quick-science-045", "task": "quick", "context": "Question: What is the red liquid that flows through your body?\nAnswer:", "choices": [" sweat", " tears", " blood", " juice"], "label": 2}
+{"id": "quick-science-046", "task": "quick", "context": "Question: What is a dry place with lots of sand and little rain called?\nAnswer:", "choices": [" swamp", " forest", " jungle", " desert"], "label": 3}
+{"id": "quick-science-047", "task": "quick", "context": "Question: What is a very large body of salt water called?\nAnswer:", "choices": [" pond", " ocean", " river", " stream"], "label": 1}
+{"id": "quick-science-048", "task": "quick", "context": "Question: What vehicle carries astronauts into space?\nAnswer:", "choices": [" rocket", " truck", " tractor", " train"], "label": 0}
+{"id": "quick-science-049", "task": "quick", "context": "Question: Which body part do you use to hear?\nAnswer:", "choices": [" eyes", " knees", " nose", " ears"], "label": 3}
+{"id": "quick-science-050", "task": "quick", "context": "Question: Which body part do you use to smell?\nAnswer:", "choices": [" eyes", " ears", " toes", " nose"], "label": 3}
+{"id": "quick-animals-001", "task": "quick", "context": "Question: What is a baby dog called?\nAnswer:", "choices": [" calf", " chick", " kitten", " puppy"], "label": 3}
+{"id": "quick-animals-002", "task": "quick", "context": "Question: What is a baby cat called?\nAnswer:", "choices": [" lamb", " kitten", " foal", " puppy"], "label": 1}
+{"id": "quick-animals-003", "task": "quick", "context": "Question: What is a baby cow called?\nAnswer:", "choices": [" foal", " piglet", " cub", " calf"], "label": 3}
+{"id": "quick-animals-004", "task": "quick", "context": "Question: What is a baby sheep called?\nAnswer:", "choices": [" cub", " calf", " lamb", " foal"], "label": 2}
+{"id": "quick-animals-005", "task": "quick", "context": "Question: What is a baby horse called?\nAnswer:", "choices": [" foal", " cub", " lamb", " calf"], "label": 0}
+{"id": "quick-animals-006", "task": "quick", "context": "Question: What is a baby frog called?\nAnswer:", "choices": [" gosling", " piglet", " kitten", " tadpole"], "label": 3}
+{"id": "quick-animals-007", "task": "quick", "context": "Question: What is a baby bear called?\nAnswer:", "choices": [" lamb", " cub", " calf", " foal"], "label": 1}
+{"id": "quick-animals-008", "task": "quick", "context": "Question: What is a baby kangaroo called?\nAnswer:", "choices": [" calf", " cub", " foal", " joey"], "label": 3}
+{"id": "quick-animals-009", "task": "quick", "context": "Question: What do bees make?\nAnswer:", "choices": [" silk", " honey", " wool", " milk"], "label": 1}
+{"id": "quick-animals-010", "task": "quick", "context": "Question: What do cows give us to drink?\nAnswer:", "choices": [" tea", " juice", " milk", " soda"], "label": 2}
+{"id": "quick-animals-011", "task": "quick", "context": "Question: What do hens lay?\nAnswer:", "choices": [" stones", " nuts", " seeds", " eggs"], "label": 3}
+{"id": "quick-animals-012", "task": "quick", "context": "Question: What do fish live in?\nAnswer:", "choices": [" grass", " snow", " water", " sand"], "label": 2}
+{"id": "quick-animals-013", "task": "quick", "context": "Question: What do fish use to breathe?\nAnswer:", "choices": [" gills", " scales", " fins", " lungs"], "label": 0}
+{"id": "quick-animals-014", "task": "quick", "context": "Question: How many legs does a spider have?\nAnswer:", "choices": [" 6", " 4", " 8", " 10"], "label": 2}
+{"id": "quick-animals-015", "task": "quick", "context": "Question: How many legs does a bird have?\nAnswer:", "choices": [" 2", " 6", " 8", " 4"], "label": 0}
+{"id": "quick-animals-016", "task": "quick", "context": "Question: What sound does a cat make?\nAnswer:", "choices": [" moo", " woof", " quack", " meow"], "label": 3}
+{"id": "quick-animals-017", "task": "quick", "context": "Question: What sound does a cow make?\nAnswer:", "choices": [" meow", " quack", " moo", " oink"], "label": 2}
+{"id": "quick-animals-018", "task": "quick", "context": "Question: What sound does a duck make?\nAnswer:", "choices": [" quack", " meow", " woof", " oink"], "label": 0}
+{"id": "quick-animals-019", "task": "quick", "context": "Question: Which animal barks?\nAnswer:", "choices": [" cow", " pig", " dog", " cat"], "label": 2}
+{"id": "quick-animals-020", "task": "quick", "context": "Question: What do caterpillars turn into?\nAnswer:", "choices": [" grasshoppers", " dragonflies", " butterflies", " ladybugs"], "label": 2}
+{"id": "quick-animals-021", "task": "quick", "context": "Question: What do spiders spin to catch insects?\nAnswer:", "choices": [" hives", " ropes", " nests", " webs"], "label": 3}
+{"id": "quick-animals-022", "task": "quick", "context": "Question: What do birds build to lay their eggs in?\nAnswer:", "choices": [" dams", " nests", " hives", " webs"], "label": 1}
+{"id": "quick-animals-023", "task": "quick", "context": "Question: What is a home for bees called?\nAnswer:", "choices": [" den", " kennel", " stable", " hive"], "label": 3}
+{"id": "quick-animals-024", "task": "quick", "context": "Question: Which animal has the longest neck?\nAnswer:", "choices": [" giraffe", " zebra", " donkey", " buffalo"], "label": 0}
+{"id": "quick-animals-025", "task": "quick", "context": "Question: Which animal has a long trunk?\nAnswer:", "choices": [" crocodile", " elephant", " giraffe", " kangaroo"], "label": 1}
+{"id": "quick-animals-026", "task": "quick", "context": "Question: Which animal looks like a horse with black and white stripes?\nAnswer:", "choices": [" camel", " moose", " zebra", " lion"], "label": 2}
+{"id": "quick-animals-027", "task": "quick", "context": "Question: Which animal is known as the king of the jungle?\nAnswer:", "choices": [" lion", " deer", " wolf", " bear"], "label": 0}
+{"id": "quick-animals-028", "task": "quick", "context": "Question: Which of these birds cannot fly?\nAnswer:", "choices": [" eagle", " penguin", " parrot", " pigeon"], "label": 1}
+{"id": "quick-animals-029", "task": "quick", "context": "Question: What is the largest animal on Earth?\nAnswer:", "choices": [" giant squid", " sea lion", " blue whale", " polar bear"], "label": 2}
+{"id": "quick-animals-030", "task": "quick", "context": "Question: What is the fastest land animal?\nAnswer:", "choices": [" horse", " cheetah", " tiger", " rabbit"], "label": 1}
+{"id": "quick-animals-031", "task": "quick", "context": "Question: What do pandas mostly eat?\nAnswer:", "choices": [" acorns", " bamboo", " cheese", " salmon"], "label": 1}
+{"id": "quick-animals-032", "task": "quick", "context": "Question: Which animal has a hard shell on its back?\nAnswer:", "choices": [" turtle", " rabbit", " parrot", " monkey"], "label": 0}
+{"id": "quick-animals-033", "task": "quick", "context": "Question: What kind of animal is a shark?\nAnswer:", "choices": [" insect", " bird", " mammal", " fish"], "label": 3}
+{"id": "quick-animals-034", "task": "quick", "context": "Question: What kind of animal is a whale?\nAnswer:", "choices": [" insect", " reptile", " fish", " mammal"], "label": 3}
+{"id": "quick-animals-035", "task": "quick", "context": "Question: What kind of animal is a snake?\nAnswer:", "choices": [" insect", " bird", " reptile", " mammal"], "label": 2}
+{"id": "quick-animals-036", "task": "quick", "context": "Question: What kind of animal is an ant?\nAnswer:", "choices": [" mammal", " reptile", " bird", " insect"], "label": 3}
+{"id": "quick-animals-037", "task": "quick", "context": "Question: What do cows eat?\nAnswer:", "choices": [" meat", " grass", " eggs", " fish"], "label": 1}
+{"id": "quick-animals-038", "task": "quick", "context": "Question: What do lions eat?\nAnswer:", "choices": [" grass", " fruit", " meat", " leaves"], "label": 2}
+{"id": "quick-animals-039", "task": "quick", "context": "Question: Which farm animal gives us wool?\nAnswer:", "choices": [" sheep", " duck", " pig", " horse"], "label": 0}
+{"id": "quick-animals-040", "task": "quick", "context": "Question: What covers a bird's body?\nAnswer:", "choices": [" fur", " scales", " feathers", " wool"], "label": 2}
+{"id": "quick-animals-041", "task": "quick", "context": "Question: What covers a fish's body?\nAnswer:", "choices": [" scales", " wool", " fur", " feathers"], "label": 0}
+{"id": "quick-animals-042", "task": "quick", "context": "Question: What do birds use to fly?\nAnswer:", "choices": [" wings", " paws", " horns", " fins"], "label": 0}
+{"id": "quick-animals-043", "task": "quick", "context": "Question: What do fish use to swim?\nAnswer:", "choices": [" wings", " horns", " paws", " fins"], "label": 3}
+{"id": "quick-animals-044", "task": "quick", "context": "Question: Which animal sleeps hanging upside down?\nAnswer:", "choices": [" owl", " bat", " fox", " rat"], "label": 1}
+{"id": "quick-animals-045", "task": "quick", "context": "Question: Which bird hunts at night and hoots?\nAnswer:", "choices": [" hen", " swan", " owl", " duck"], "label": 2}
+{"id": "quick-animals-046", "task": "quick", "context": "Question: Which animal carries its baby in a pouch?\nAnswer:", "choices": [" crocodile", " kangaroo", " elephant", " giraffe"], "label": 1}
+{"id": "quick-animals-047", "task": "quick", "context": "Question: Which desert animal has a hump on its back?\nAnswer:", "choices": [" camel", " zebra", " horse", " sheep"], "label": 0}
+{"id": "quick-animals-048", "task": "quick", "context": "Question: Which sea animal has eight arms?\nAnswer:", "choices": [" octopus", " dolphin", " turtle", " walrus"], "label": 0}
+{"id": "quick-animals-049", "task": "quick", "context": "Question: Which animal builds dams in rivers?\nAnswer:", "choices": [" beaver", " rabbit", " badger", " weasel"], "label": 0}
+{"id": "quick-animals-050", "task": "quick", "context": "Question: Which big cat has orange fur with black stripes?\nAnswer:", "choices": [" lion", " tiger", " cheetah", " leopard"], "label": 1}
+{"id": "quick-everyday-001", "task": "quick", "context": "Question: What color is grass?\nAnswer:", "choices": [" blue", " pink", " red", " green"], "label": 3}
+{"id": "quick-everyday-002", "task": "quick", "context": "Question: What color is the sky on a clear day?\nAnswer:", "choices": [" brown", " red", " blue", " green"], "label": 2}
+{"id": "quick-everyday-003", "task": "quick", "context": "Question: What color is snow?\nAnswer:", "choices": [" black", " white", " red", " green"], "label": 1}
+{"id": "quick-everyday-004", "task": "quick", "context": "Question: What color is a ripe banana?\nAnswer:", "choices": [" yellow", " pink", " purple", " blue"], "label": 0}
+{"id": "quick-everyday-005", "task": "quick", "context": "Question: What color is coal?\nAnswer:", "choices": [" white", " pink", " black", " yellow"], "label": 2}
+{"id": "quick-everyday-006", "task": "quick", "context": "Question: What color is a ripe tomato?\nAnswer:", "choices": [" blue", " red", " gray", " white"], "label": 1}
+{"id": "quick-everyday-007", "task": "quick", "context": "Question: What color is a carrot usually?\nAnswer:", "choices": [" blue", " gray", " pink", " orange"], "label": 3}
+{"id": "quick-everyday-008", "task": "quick", "context": "Question: What color do you get when you mix red and yellow?\nAnswer:", "choices": [" orange", " green", " brown", " purple"], "label": 0}
+{"id": "quick-everyday-009", "task": "quick", "context": "Question: What color do you get when you mix blue and yellow?\nAnswer:", "choices": [" pink", " orange", " purple", " green"], "label": 3}
+{"id": "quick-everyday-010", "task": "quick", "context": "Question: What color do you get when you mix red and blue?\nAnswer:", "choices": [" orange", " purple", " yellow", " green"], "label": 1}
+{"id": "quick-everyday-011", "task": "quick", "context": "Question: What color do you get when you mix red and white?\nAnswer:", "choices": [" pink", " orange", " purple", " green"], "label": 0}
+{"id": "quick-everyday-012", "task": "quick", "context": "Question: What color on a traffic light means stop?\nAnswer:", "choices": [" blue", " red", " green", " white"], "label": 1}
+{"id": "quick-everyday-013", "task": "quick", "context": "Question: What color on a traffic light means go?\nAnswer:", "choices": [" white", " blue", " red", " green"], "label": 3}
+{"id": "quick-everyday-014", "task": "quick", "context": "Question: What do you use to cut paper?\nAnswer:", "choices": [" scissors", " pencil", " blanket", " spoon"], "label": 0}
+{"id": "quick-everyday-015", "task": "quick", "context": "Question: What do you use to eat soup?\nAnswer:", "choices": [" knife", " broom", " comb", " spoon"], "label": 3}
+{"id": "quick-everyday-016", "task": "quick", "context": "Question: What do you look at to tell the time?\nAnswer:", "choices": [" ruler", " lamp", " spoon", " clock"], "label": 3}
+{"id": "quick-everyday-017", "task": "quick", "context": "Question: What do you wear on your feet when you go outside?\nAnswer:", "choices": [" scarves", " hats", " shoes", " gloves"], "label": 2}
+{"id": "quick-everyday-018", "task": "quick", "context": "Question: What do you wear on your hands when it is cold?\nAnswer:", "choices": [" hats", " gloves", " socks", " boots"], "label": 1}
+{"id": "quick-everyday-019", "task": "quick", "context": "Question: What do you lie on to sleep at night?\nAnswer:", "choices": [" bed", " sink", " shelf", " stove"], "label": 0}
+{"id": "quick-everyday-020", "task": "quick", "context": "Question: Which piece of furniture is made for sitting on?\nAnswer:", "choices": [" lamp", " clock", " chair", " shelf"], "label": 2}
+{"id": "quick-everyday-021", "task": "quick", "context": "Question: What do you use to open a locked door?\nAnswer:", "choices": [" comb", " spoon", " cup", " key"], "label": 3}
+{"id": "quick-everyday-022", "task": "quick", "context": "Question: What do you use to dry yourself after a bath?\nAnswer:", "choices": [" pillow", " ladder", " towel", " bucket"], "label": 2}
+{"id": "quick-everyday-023", "task": "quick", "context": "Question: What do you hold over your head to stay dry in the rain?\nAnswer:", "choices": [" scissors", " umbrella", " calendar", " envelope"], "label": 1}
+{"id": "quick-everyday-024", "task": "quick", "context": "Question: What do you use to sweep the floor?\nAnswer:", "choices": [" broom", " ladder", " kettle", " pillow"], "label": 0}
+{"id": "quick-everyday-025", "task": "quick", "context": "Question: What tool do you use to hit a nail?\nAnswer:", "choices": [" needle", " hammer", " ruler", " pencil"], "label": 1}
+{"id": "quick-everyday-026", "task": "quick", "context": "Question: What do you use to measure how long something is?\nAnswer:", "choices": [" candle", " hammer", " bucket", " ruler"], "label": 3}
+{"id": "quick-everyday-027", "task": "quick", "context": "Question: Which kitchen machine keeps food cold?\nAnswer:", "choices": [" refrigerator", " microwave", " toaster", " dishwasher"], "label": 0}
+{"id": "quick-everyday-028", "task": "quick", "context": "Question: What do you bake a cake in?\nAnswer:", "choices": [" sink", " bath", " drawer", " oven"], "label": 3}
+{"id": "quick-everyday-029", "task": "quick", "context": "Question: Where do you go to borrow books?\nAnswer:", "choices": [" pharmacy", " bakery", " library", " airport"], "label": 2}
+{"id": "quick-everyday-030", "task": "quick", "context": "Question: Where do you go when you are very sick?\nAnswer:", "choices": [" hospital", " stadium", " museum", " bakery"], "label": 0}
+{"id": "quick-everyday-031", "task": "quick", "context": "Question: Where do children go to learn?\nAnswer:", "choices": [" garage", " market", " school", " beach"], "label": 2}
+{"id": "quick-everyday-032", "task": "quick", "context": "Question: Where do you go to catch a plane?\nAnswer:", "choices": [" bakery", " museum", " airport", " library"], "label": 2}
+{"id": "quick-everyday-033", "task": "quick", "context": "Question: Which shop sells fresh bread and cakes?\nAnswer:", "choices": [" library", " bakery", " bank", " airport"], "label": 1}
+{"id": "quick-everyday-034", "task": "quick", "context": "Question: Who helps sick people get better?\nAnswer:", "choices": [" doctor", " pilot", " baker", " farmer"], "label": 0}
+{"id": "quick-everyday-035", "task": "quick", "context": "Question: Who teaches children at school?\nAnswer:", "choices": [" pilot", " teacher", " sailor", " farmer"], "label": 1}
+{"id": "quick-everyday-036", "task": "quick", "context": "Question: Who flies an airplane?\nAnswer:", "choices": [" nurse", " farmer", " pilot", " baker"], "label": 2}
+{"id": "quick-everyday-037", "task": "quick", "context": "Question: Who fixes your teeth?\nAnswer:", "choices": [" sailor", " farmer", " painter", " dentist"], "label": 3}
+{"id": "quick-everyday-038", "task": "quick", "context": "Question: Who cooks the food in a restaurant?\nAnswer:", "choices": [" pilot", " nurse", " chef", " judge"], "label": 2}
+{"id": "quick-everyday-039", "task": "quick", "context": "Question: What do you use to call someone far away?\nAnswer:", "choices": [" clock", " lamp", " phone", " stove"], "label": 2}
+{"id": "quick-everyday-040", "task": "quick", "context": "Question: What do you wash your hands with?\nAnswer:", "choices": [" soap", " glue", " ink", " paint"], "label": 0}
+{"id": "quick-everyday-041", "task": "quick", "context": "Question: What is the top covering of a house called?\nAnswer:", "choices": [" door", " floor", " wall", " roof"], "label": 3}
+{"id": "quick-everyday-042", "task": "quick", "context": "Question: What do you look through to see outside from a room?\nAnswer:", "choices": [" carpet", " window", " ceiling", " drawer"], "label": 1}
+{"id": "quick-everyday-043", "task": "quick", "context": "Question: How many wheels does a bicycle have?\nAnswer:", "choices": [" 2", " 3", " 6", " 4"], "label": 0}
+{"id": "quick-everyday-044", "task": "quick", "context": "Question: How many sides does a triangle have?\nAnswer:", "choices": [" 5", " 6", " 4", " 3"], "label": 3}
+{"id": "quick-everyday-045", "task": "quick", "context": "Question: Which meal do you eat in the morning?\nAnswer:", "choices": [" breakfast", " dinner", " supper", " lunch"], "label": 0}
+{"id": "quick-everyday-046", "task": "quick", "context": "Question: What do people wear to help them see better?\nAnswer:", "choices": [" belts", " glasses", " boots", " gloves"], "label": 1}
+{"id": "quick-everyday-047", "task": "quick", "context": "Question: Which body part do you use to see?\nAnswer:", "choices": [" nose", " ears", " eyes", " hands"], "label": 2}
+{"id": "quick-everyday-048", "task": "quick", "context": "Question: What do you use to taste food?\nAnswer:", "choices": [" elbow", " tongue", " thumb", " ankle"], "label": 1}
+{"id": "quick-everyday-049", "task": "quick", "context": "Question: What do you put a letter in before mailing it?\nAnswer:", "choices": [" bucket", " envelope", " bottle", " basket"], "label": 1}
+{"id": "quick-everyday-050", "task": "quick", "context": "Question: What sweet food has candles on your birthday?\nAnswer:", "choices": [" soup", " salad", " rice", " cake"], "label": 3}
+{"id": "quick-arithmetic-001", "task": "quick", "context": "Question: What is 1 + 1?\nAnswer:", "choices": [" 4", " 2", " 3", " 5"], "label": 1}
+{"id": "quick-arithmetic-002", "task": "quick", "context": "Question: What is 2 + 2?\nAnswer:", "choices": [" 3", " 1", " 4", " 6"], "label": 2}
+{"id": "quick-arithmetic-003", "task": "quick", "context": "Question: What is 2 + 3?\nAnswer:", "choices": [" 8", " 7", " 5", " 4"], "label": 2}
+{"id": "quick-arithmetic-004", "task": "quick", "context": "Question: What is 3 + 4?\nAnswer:", "choices": [" 7", " 8", " 6", " 5"], "label": 0}
+{"id": "quick-arithmetic-005", "task": "quick", "context": "Question: What is 4 + 5?\nAnswer:", "choices": [" 10", " 7", " 12", " 9"], "label": 3}
+{"id": "quick-arithmetic-006", "task": "quick", "context": "Question: What is 5 + 5?\nAnswer:", "choices": [" 12", " 11", " 9", " 10"], "label": 3}
+{"id": "quick-arithmetic-007", "task": "quick", "context": "Question: What is 6 + 2?\nAnswer:", "choices": [" 9", " 11", " 8", " 5"], "label": 2}
+{"id": "quick-arithmetic-008", "task": "quick", "context": "Question: What is 6 + 3?\nAnswer:", "choices": [" 9", " 7", " 8", " 10"], "label": 0}
+{"id": "quick-arithmetic-009", "task": "quick", "context": "Question: What is 7 + 7?\nAnswer:", "choices": [" 16", " 14", " 17", " 15"], "label": 1}
+{"id": "quick-arithmetic-010", "task": "quick", "context": "Question: What is 7 + 5?\nAnswer:", "choices": [" 12", " 14", " 10", " 11"], "label": 0}
+{"id": "quick-arithmetic-011", "task": "quick", "context": "Question: What is 8 + 4?\nAnswer:", "choices": [" 12", " 11", " 9", " 10"], "label": 0}
+{"id": "quick-arithmetic-012", "task": "quick", "context": "Question: What is 9 + 1?\nAnswer:", "choices": [" 12", " 8", " 10", " 7"], "label": 2}
+{"id": "quick-arithmetic-013", "task": "quick", "context": "Question: What is 9 + 6?\nAnswer:", "choices": [" 16", " 15", " 13", " 18"], "label": 1}
+{"id": "quick-arithmetic-014", "task": "quick", "context": "Question: What is 8 + 8?\nAnswer:", "choices": [" 18", " 16", " 17", " 15"], "label": 1}
+{"id": "quick-arithmetic-015", "task": "quick", "context": "Question: What is 10 + 5?\nAnswer:", "choices": [" 13", " 17", " 15", " 18"], "label": 2}
+{"id": "quick-arithmetic-016", "task": "quick", "context": "Question: What is 10 + 10?\nAnswer:", "choices": [" 20", " 22", " 19", " 23"], "label": 0}
+{"id": "quick-arithmetic-017", "task": "quick", "context": "Question: What is 12 + 3?\nAnswer:", "choices": [" 15", " 16", " 13", " 17"], "label": 0}
+{"id": "quick-arithmetic-018", "task": "quick", "context": "Question: What is 11 + 7?\nAnswer:", "choices": [" 20", " 15", " 16", " 18"], "label": 3}
+{"id": "quick-arithmetic-019", "task": "quick", "context": "Question: What is 14 + 6?\nAnswer:", "choices": [" 22", " 17", " 20", " 23"], "label": 2}
+{"id": "quick-arithmetic-020", "task": "quick", "context": "Question: What is 13 + 4?\nAnswer:", "choices": [" 14", " 19", " 17", " 16"], "label": 2}
+{"id": "quick-arithmetic-021", "task": "quick", "context": "Question: What is 5 - 2?\nAnswer:", "choices": [" 1", " 4", " 6", " 3"], "label": 3}
+{"id": "quick-arithmetic-022", "task": "quick", "context": "Question: What is 7 - 3?\nAnswer:", "choices": [" 2", " 4", " 5", " 1"], "label": 1}
+{"id": "quick-arithmetic-023", "task": "quick", "context": "Question: What is 9 - 4?\nAnswer:", "choices": [" 3", " 8", " 6", " 5"], "label": 3}
+{"id": "quick-arithmetic-024", "task": "quick", "context": "Question: What is 8 - 5?\nAnswer:", "choices": [" 2", " 3", " 4", " 1"], "label": 1}
+{"id": "quick-arithmetic-025", "task": "quick", "context": "Question: What is 10 - 3?\nAnswer:", "choices": [" 6", " 4", " 7", " 5"], "label": 2}
+{"id": "quick-arithmetic-026", "task": "quick", "context": "Question: What is 10 - 6?\nAnswer:", "choices": [" 7", " 2", " 4", " 5"], "label": 2}
+{"id": "quick-arithmetic-027", "task": "quick", "context": "Question: What is 6 - 1?\nAnswer:", "choices": [" 5", " 4", " 8", " 7"], "label": 0}
+{"id": "quick-arithmetic-028", "task": "quick", "context": "Question: What is 9 - 7?\nAnswer:", "choices": [" 5", " 1", " 3", " 2"], "label": 3}
+{"id": "quick-arithmetic-029", "task": "quick", "context": "Question: What is 12 - 4?\nAnswer:", "choices": [" 5", " 7", " 11", " 8"], "label": 3}
+{"id": "quick-arithmetic-030", "task": "quick", "context": "Question: What is 15 - 5?\nAnswer:", "choices": [" 13", " 10", " 12", " 11"], "label": 1}
+{"id": "quick-arithmetic-031", "task": "quick", "context": "Question: What is 14 - 6?\nAnswer:", "choices": [" 10", " 9", " 5", " 8"], "label": 3}
+{"id": "quick-arithmetic-032", "task": "quick", "context": "Question: What is 20 - 5?\nAnswer:", "choices": [" 16", " 15", " 12", " 17"], "label": 1}
+{"id": "quick-arithmetic-033", "task": "quick", "context": "Question: What is 11 - 2?\nAnswer:", "choices": [" 6", " 7", " 9", " 12"], "label": 2}
+{"id": "quick-arithmetic-034", "task": "quick", "context": "Question: What is 16 - 4?\nAnswer:", "choices": [" 14", " 13", " 9", " 12"], "label": 3}
+{"id": "quick-arithmetic-035", "task": "quick", "context": "Question: What is 17 - 4?\nAnswer:", "choices": [" 15", " 13", " 16", " 12"], "label": 1}
+{"id": "quick-arithmetic-036", "task": "quick", "context": "Question: What is 2 x 2?\nAnswer:", "choices": [" 4", " 6", " 7", " 3"], "label": 0}
+{"id": "quick-arithmetic-037", "task": "quick", "context": "Question: What is 2 x 3?\nAnswer:", "choices": [" 7", " 8", " 4", " 6"], "label": 3}
+{"id": "quick-arithmetic-038", "task": "quick", "context": "Question: What is 2 x 4?\nAnswer:", "choices": [" 6", " 8", " 5", " 11"], "label": 1}
+{"id": "quick-arithmetic-039", "task": "quick", "context": "Question: What is 2 x 5?\nAnswer:", "choices": [" 10", " 7", " 11", " 12"], "label": 0}
+{"id": "quick-arithmetic-040", "task": "quick", "context": "Question: What is 3 x 3?\nAnswer:", "choices": [" 7", " 6", " 12", " 9"], "label": 3}
+{"id": "quick-arithmetic-041", "task": "quick", "context": "Question: What is 3 x 4?\nAnswer:", "choices": [" 12", " 15", " 13", " 11"], "label": 0}
+{"id": "quick-arithmetic-042", "task": "quick", "context": "Question: What is 4 x 4?\nAnswer:", "choices": [" 16", " 15", " 13", " 14"], "label": 0}
+{"id": "quick-arithmetic-043", "task": "quick", "context": "Question: What is 5 x 5?\nAnswer:", "choices": [" 26", " 25", " 23", " 24"], "label": 1}
+{"id": "quick-arithmetic-044", "task": "quick", "context": "Question: What is 2 x 6?\nAnswer:", "choices": [" 14", " 13", " 12", " 15"], "label": 2}
+{"id": "quick-arithmetic-045", "task": "quick", "context": "Question: What is 3 x 5?\nAnswer:", "choices": [" 12", " 18", " 15", " 17"], "label": 2}
+{"id": "quick-arithmetic-046", "task": "quick", "context": "Question: What is 10 x 2?\nAnswer:", "choices": [" 21", " 22", " 18", " 20"], "label": 3}
+{"id": "quick-arithmetic-047", "task": "quick", "context": "Question: What is 4 x 5?\nAnswer:", "choices": [" 20", " 19", " 21", " 17"], "label": 0}
+{"id": "quick-arithmetic-048", "task": "quick", "context": "Question: What is 2 x 7?\nAnswer:", "choices": [" 14", " 16", " 11", " 12"], "label": 0}
+{"id": "quick-arithmetic-049", "task": "quick", "context": "Question: What is 10 x 3?\nAnswer:", "choices": [" 27", " 33", " 32", " 30"], "label": 3}
+{"id": "quick-arithmetic-050", "task": "quick", "context": "Question: What is 3 x 6?\nAnswer:", "choices": [" 19", " 18", " 20", " 21"], "label": 1}
+{"id": "quick-words-001", "task": "quick", "context": "Question: What is the opposite of hot?\nAnswer:", "choices": [" tall", " soft", " cold", " loud"], "label": 2}
+{"id": "quick-words-002", "task": "quick", "context": "Question: What is the opposite of big?\nAnswer:", "choices": [" small", " heavy", " sharp", " round"], "label": 0}
+{"id": "quick-words-003", "task": "quick", "context": "Question: What is the opposite of up?\nAnswer:", "choices": [" over", " away", " near", " down"], "label": 3}
+{"id": "quick-words-004", "task": "quick", "context": "Question: What is the opposite of day?\nAnswer:", "choices": [" month", " noon", " week", " night"], "label": 3}
+{"id": "quick-words-005", "task": "quick", "context": "Question: What is the opposite of fast?\nAnswer:", "choices": [" kind", " warm", " slow", " tall"], "label": 2}
+{"id": "quick-words-006", "task": "quick", "context": "Question: What is the opposite of happy?\nAnswer:", "choices": [" old", " tall", " sad", " wet"], "label": 2}
+{"id": "quick-words-007", "task": "quick", "context": "Question: What is the opposite of wet?\nAnswer:", "choices": [" dry", " icy", " soft", " new"], "label": 0}
+{"id": "quick-words-008", "task": "quick", "context": "Question: What is the opposite of full?\nAnswer:", "choices": [" heavy", " empty", " clean", " round"], "label": 1}
+{"id": "quick-words-009", "task": "quick", "context": "Question: What is the opposite of tall?\nAnswer:", "choices": [" round", " wide", " short", " thin"], "label": 2}
+{"id": "quick-words-010", "task": "quick", "context": "Question: What is the opposite of clean?\nAnswer:", "choices": [" empty", " shiny", " dirty", " fresh"], "label": 2}
+{"id": "quick-words-011", "task": "quick", "context": "Question: What is the opposite of early?\nAnswer:", "choices": [" next", " late", " soon", " once"], "label": 1}
+{"id": "quick-words-012", "task": "quick", "context": "Question: What is the opposite of left?\nAnswer:", "choices": [" front", " above", " under", " right"], "label": 3}
+{"id": "quick-words-013", "task": "quick", "context": "Question: What is the opposite of top?\nAnswer:", "choices": [" bottom", " front", " middle", " corner"], "label": 0}
+{"id": "quick-words-014", "task": "quick", "context": "Question: What is the opposite of first?\nAnswer:", "choices": [" most", " last", " best", " next"], "label": 1}
+{"id": "quick-words-015", "task": "quick", "context": "Question: What is the opposite of push?\nAnswer:", "choices": [" lift", " drop", " pull", " kick"], "label": 2}
+{"id": "quick-words-016", "task": "quick", "context": "Question: What is the opposite of win?\nAnswer:", "choices": [" play", " race", " lose", " score"], "label": 2}
+{"id": "quick-words-017", "task": "quick", "context": "Question: What is the opposite of laugh?\nAnswer:", "choices": [" cry", " sing", " jump", " talk"], "label": 0}
+{"id": "quick-words-018", "task": "quick", "context": "Question: What is the opposite of asleep?\nAnswer:", "choices": [" awake", " sleepy", " quiet", " tired"], "label": 0}
+{"id": "quick-words-019", "task": "quick", "context": "Question: What is the opposite of strong?\nAnswer:", "choices": [" heavy", " weak", " tough", " brave"], "label": 1}
+{"id": "quick-words-020", "task": "quick", "context": "Question: What is the opposite of true?\nAnswer:", "choices": [" clear", " false", " fair", " real"], "label": 1}
+{"id": "quick-words-021", "task": "quick", "context": "Question: Which word means the same as big?\nAnswer:", "choices": [" small", " large", " thin", " short"], "label": 1}
+{"id": "quick-words-022", "task": "quick", "context": "Question: Which word means the same as happy?\nAnswer:", "choices": [" angry", " glad", " sad", " tired"], "label": 1}
+{"id": "quick-words-023", "task": "quick", "context": "Question: Which word means the same as small?\nAnswer:", "choices": [" little", " large", " heavy", " giant"], "label": 0}
+{"id": "quick-words-024", "task": "quick", "context": "Question: Which word means the same as quick?\nAnswer:", "choices": [" fast", " calm", " late", " slow"], "label": 0}
+{"id": "quick-words-025", "task": "quick", "context": "Question: Which word means the same as begin?\nAnswer:", "choices": [" end", " stop", " wait", " start"], "label": 3}
+{"id": "quick-words-026", "task": "quick", "context": "Question: Which word means the same as sick?\nAnswer:", "choices": [" well", " old", " ill", " fit"], "label": 2}
+{"id": "quick-words-027", "task": "quick", "context": "Question: Which word means the same as scared?\nAnswer:", "choices": [" brave", " proud", " afraid", " sleepy"], "label": 2}
+{"id": "quick-words-028", "task": "quick", "context": "Question: Which word means the same as smart?\nAnswer:", "choices": [" quiet", " lazy", " silly", " clever"], "label": 3}
+{"id": "quick-words-029", "task": "quick", "context": "Question: Which word means the same as rock?\nAnswer:", "choices": [" water", " stone", " grass", " cloud"], "label": 1}
+{"id": "quick-words-030", "task": "quick", "context": "Question: Which word means the same as gift?\nAnswer:", "choices": [" picture", " present", " promise", " problem"], "label": 1}
+{"id": "quick-words-031", "task": "quick", "context": "Question: What is the plural of child?\nAnswer:", "choices": [" children", " childrens", " childs", " childes"], "label": 0}
+{"id": "quick-words-032", "task": "quick", "context": "Question: What is the plural of wolf?\nAnswer:", "choices": [" wolves", " wolvs", " wolfs", " wolfes"], "label": 0}
+{"id": "quick-words-033", "task": "quick", "context": "Question: What is the plural of foot?\nAnswer:", "choices": [" footes", " foots", " feets", " feet"], "label": 3}
+{"id": "quick-words-034", "task": "quick", "context": "Question: What is the plural of tooth?\nAnswer:", "choices": [" teeth", " tooths", " toothes", " teeths"], "label": 0}
+{"id": "quick-words-035", "task": "quick", "context": "Question: What is the plural of man?\nAnswer:", "choices": [" manes", " mens", " mans", " men"], "label": 3}
+{"id": "quick-words-036", "task": "quick", "context": "Question: What is the plural of woman?\nAnswer:", "choices": [" womens", " womanes", " womans", " women"], "label": 3}
+{"id": "quick-words-037", "task": "quick", "context": "Question: What is the plural of goose?\nAnswer:", "choices": [" goosen", " geeses", " gooses", " geese"], "label": 3}
+{"id": "quick-words-038", "task": "quick", "context": "Question: What is the plural of baby?\nAnswer:", "choices": [" babis", " babys", " babyes", " babies"], "label": 3}
+{"id": "quick-words-039", "task": "quick", "context": "Question: What is the plural of knife?\nAnswer:", "choices": [" knives", " knifs", " knifes", " knivs"], "label": 0}
+{"id": "quick-words-040", "task": "quick", "context": "Question: What is the plural of city?\nAnswer:", "choices": [" citys", " citis", " cities", " cityes"], "label": 2}
+{"id": "quick-words-041", "task": "quick", "context": "Question: Which of these words is a color?\nAnswer:", "choices": [" window", " purple", " monkey", " pencil"], "label": 1}
+{"id": "quick-words-042", "task": "quick", "context": "Question: Which of these words is a number?\nAnswer:", "choices": [" chair", " seven", " green", " apple"], "label": 1}
+{"id": "quick-words-043", "task": "quick", "context": "Question: Which of these words is a shape?\nAnswer:", "choices": [" finger", " circle", " garden", " butter"], "label": 1}
+{"id": "quick-words-044", "task": "quick", "context": "Question: Which of these words is a body part?\nAnswer:", "choices": [" ocean", " spoon", " tiger", " elbow"], "label": 3}
+{"id": "quick-words-045", "task": "quick", "context": "Question: Which of these words is a feeling?\nAnswer:", "choices": [" wooden", " square", " angry", " yellow"], "label": 2}
+{"id": "quick-words-046", "task": "quick", "context": "Question: Which of these words names something you wear?\nAnswer:", "choices": [" carrot", " rabbit", " jacket", " hammer"], "label": 2}
+{"id": "quick-words-047", "task": "quick", "context": "Question: Which of these words names a family member?\nAnswer:", "choices": [" uncle", " stone", " bread", " horse"], "label": 0}
+{"id": "quick-words-048", "task": "quick", "context": "Question: Which of these words is a drink?\nAnswer:", "choices": [" shirt", " chair", " stone", " juice"], "label": 3}
+{"id": "quick-words-049", "task": "quick", "context": "Question: Which of these words is a sport?\nAnswer:", "choices": [" window", " butter", " tennis", " pencil"], "label": 2}
+{"id": "quick-words-050", "task": "quick", "context": "Question: Which of these words is a musical instrument?\nAnswer:", "choices": [" cloud", " piano", " shirt", " table"], "label": 1}
+{"id": "quick-time-001", "task": "quick", "context": "Question: What day comes after Monday?\nAnswer:", "choices": [" Friday", " Thursday", " Sunday", " Tuesday"], "label": 3}
+{"id": "quick-time-002", "task": "quick", "context": "Question: What day comes after Tuesday?\nAnswer:", "choices": [" Monday", " Saturday", " Friday", " Wednesday"], "label": 3}
+{"id": "quick-time-003", "task": "quick", "context": "Question: What day comes after Wednesday?\nAnswer:", "choices": [" Saturday", " Monday", " Tuesday", " Thursday"], "label": 3}
+{"id": "quick-time-004", "task": "quick", "context": "Question: What day comes after Thursday?\nAnswer:", "choices": [" Wednesday", " Tuesday", " Friday", " Sunday"], "label": 2}
+{"id": "quick-time-005", "task": "quick", "context": "Question: What day comes after Friday?\nAnswer:", "choices": [" Wednesday", " Thursday", " Saturday", " Sunday"], "label": 2}
+{"id": "quick-time-006", "task": "quick", "context": "Question: What day comes before Sunday?\nAnswer:", "choices": [" Friday", " Monday", " Tuesday", " Saturday"], "label": 3}
+{"id": "quick-time-007", "task": "quick", "context": "Question: What day comes before Monday?\nAnswer:", "choices": [" Tuesday", " Sunday", " Friday", " Saturday"], "label": 1}
+{"id": "quick-time-008", "task": "quick", "context": "Question: What month comes after January?\nAnswer:", "choices": [" February", " March", " December", " June"], "label": 0}
+{"id": "quick-time-009", "task": "quick", "context": "Question: What month comes after March?\nAnswer:", "choices": [" August", " April", " February", " May"], "label": 1}
+{"id": "quick-time-010", "task": "quick", "context": "Question: What month comes before June?\nAnswer:", "choices": [" May", " September", " July", " April"], "label": 0}
+{"id": "quick-time-011", "task": "quick", "context": "Question: What month comes after June?\nAnswer:", "choices": [" July", " October", " May", " August"], "label": 0}
+{"id": "quick-time-012", "task": "quick", "context": "Question: What month comes after July?\nAnswer:", "choices": [" June", " September", " August", " March"], "label": 2}
+{"id": "quick-time-013", "task": "quick", "context": "Question: What month comes before October?\nAnswer:", "choices": [" January", " September", " November", " August"], "label": 1}
+{"id": "quick-time-014", "task": "quick", "context": "Question: What month comes after November?\nAnswer:", "choices": [" October", " July", " December", " January"], "label": 2}
+{"id": "quick-time-015", "task": "quick", "context": "Question: What is the third month of the year?\nAnswer:", "choices": [" May", " March", " July", " October"], "label": 1}
+{"id": "quick-time-016", "task": "quick", "context": "Question: What is the sixth month of the year?\nAnswer:", "choices": [" June", " April", " August", " February"], "label": 0}
+{"id": "quick-time-017", "task": "quick", "context": "Question: What is the eleventh month of the year?\nAnswer:", "choices": [" November", " December", " September", " October"], "label": 0}
+{"id": "quick-time-018", "task": "quick", "context": "Question: What is the first month of the year?\nAnswer:", "choices": [" December", " January", " June", " March"], "label": 1}
+{"id": "quick-time-019", "task": "quick", "context": "Question: What is the last month of the year?\nAnswer:", "choices": [" November", " October", " January", " December"], "label": 3}
+{"id": "quick-time-020", "task": "quick", "context": "Question: Which month has the fewest days?\nAnswer:", "choices": [" February", " January", " April", " June"], "label": 0}
+{"id": "quick-time-021", "task": "quick", "context": "Question: How many months are in a year?\nAnswer:", "choices": [" 7", " 24", " 10", " 12"], "label": 3}
+{"id": "quick-time-022", "task": "quick", "context": "Question: How many days are in a week?\nAnswer:", "choices": [" 10", " 6", " 7", " 5"], "label": 2}
+{"id": "quick-time-023", "task": "quick", "context": "Question: How many hours are in a day?\nAnswer:", "choices": [" 20", " 12", " 30", " 24"], "label": 3}
+{"id": "quick-time-024", "task": "quick", "context": "Question: How many minutes are in an hour?\nAnswer:", "choices": [" 50", " 100", " 30", " 60"], "label": 3}
+{"id": "quick-time-025", "task": "quick", "context": "Question: How many seconds are in a minute?\nAnswer:", "choices": [" 100", " 60", " 10", " 30"], "label": 1}
+{"id": "quick-time-026", "task": "quick", "context": "Question: How many days are in a normal year?\nAnswer:", "choices": [" 360", " 400", " 365", " 356"], "label": 2}
+{"id": "quick-time-027", "task": "quick", "context": "Question: How many days are in January?\nAnswer:", "choices": [" 28", " 30", " 29", " 31"], "label": 3}
+{"id": "quick-time-028", "task": "quick", "context": "Question: How many days are in April?\nAnswer:", "choices": [" 30", " 28", " 29", " 31"], "label": 0}
+{"id": "quick-time-029", "task": "quick", "context": "Question: How many weeks are in a year?\nAnswer:", "choices": [" 24", " 52", " 40", " 12"], "label": 1}
+{"id": "quick-time-030", "task": "quick", "context": "Question: What is a period of ten years called?\nAnswer:", "choices": [" month", " decade", " season", " century"], "label": 1}
+{"id": "quick-time-031", "task": "quick", "context": "Question: How many years are in a century?\nAnswer:", "choices": [" 1000", " 100", " 10", " 50"], "label": 1}
+{"id": "quick-time-032", "task": "quick", "context": "Question: How many minutes are in half an hour?\nAnswer:", "choices": [" 45", " 15", " 20", " 30"], "label": 3}
+{"id": "quick-time-033", "task": "quick", "context": "Question: How many days are in two weeks?\nAnswer:", "choices": [" 14", " 21", " 12", " 10"], "label": 0}
+{"id": "quick-time-034", "task": "quick", "context": "Question: How many months are in half a year?\nAnswer:", "choices": [" 3", " 4", " 6", " 8"], "label": 2}
+{"id": "quick-time-035", "task": "quick", "context": "Question: Which season comes after winter?\nAnswer:", "choices": [" spring", " autumn", " summer", " winter"], "label": 0}
+{"id": "quick-time-036", "task": "quick", "context": "Question: Which season comes after spring?\nAnswer:", "choices": [" summer", " winter", " autumn", " spring"], "label": 0}
+{"id": "quick-time-037", "task": "quick", "context": "Question: Which season comes after autumn?\nAnswer:", "choices": [" summer", " spring", " winter", " autumn"], "label": 2}
+{"id": "quick-time-038", "task": "quick", "context": "Question: Which is the coldest season?\nAnswer:", "choices": [" winter", " summer", " autumn", " spring"], "label": 0}
+{"id": "quick-time-039", "task": "quick", "context": "Question: Which is the hottest season?\nAnswer:", "choices": [" autumn", " spring", " winter", " summer"], "label": 3}
+{"id": "quick-time-040", "task": "quick", "context": "Question: In which part of the day does the sun rise?\nAnswer:", "choices": [" morning", " evening", " afternoon", " midnight"], "label": 0}
+{"id": "quick-time-041", "task": "quick", "context": "Question: In which part of the day does the sun set?\nAnswer:", "choices": [" midday", " evening", " midnight", " morning"], "label": 1}
+{"id": "quick-time-042", "task": "quick", "context": "Question: What do we call the time when it is dark outside?\nAnswer:", "choices": [" noon", " night", " morning", " afternoon"], "label": 1}
+{"id": "quick-time-043", "task": "quick", "context": "Question: What is the middle of the day called?\nAnswer:", "choices": [" noon", " dusk", " dawn", " midnight"], "label": 0}
+{"id": "quick-time-044", "task": "quick", "context": "Question: What is the middle of the night called?\nAnswer:", "choices": [" sunrise", " midnight", " morning", " noon"], "label": 1}
+{"id": "quick-time-045", "task": "quick", "context": "Question: What do we call the day after today?\nAnswer:", "choices": [" weekend", " tonight", " tomorrow", " yesterday"], "label": 2}
+{"id": "quick-time-046", "task": "quick", "context": "Question: What do we call the day before today?\nAnswer:", "choices": [" weekend", " tomorrow", " yesterday", " tonight"], "label": 2}
+{"id": "quick-time-047", "task": "quick", "context": "Question: Which of these is the longest amount of time?\nAnswer:", "choices": [" week", " day", " year", " month"], "label": 2}
+{"id": "quick-time-048", "task": "quick", "context": "Question: Which of these is the shortest amount of time?\nAnswer:", "choices": [" minute", " day", " second", " hour"], "label": 2}
+{"id": "quick-time-049", "task": "quick", "context": "Question: What do you look at to find today's date?\nAnswer:", "choices": [" compass", " ladder", " mirror", " calendar"], "label": 3}
+{"id": "quick-time-050", "task": "quick", "context": "Question: What are Saturday and Sunday together called?\nAnswer:", "choices": [" holiday", " weekend", " birthday", " weekday"], "label": 1}
+{"id": "quick-comparisons-001", "task": "quick", "context": "Question: Which of these animals is the biggest?\nAnswer:", "choices": [" squirrel", " mouse", " elephant", " rabbit"], "label": 2}
+{"id": "quick-comparisons-002", "task": "quick", "context": "Question: Which of these animals is the smallest?\nAnswer:", "choices": [" dog", " cow", " ant", " pig"], "label": 2}
+{"id": "quick-comparisons-003", "task": "quick", "context": "Question: Which of these animals runs the fastest?\nAnswer:", "choices": [" horse", " snail", " sloth", " turtle"], "label": 0}
+{"id": "quick-comparisons-004", "task": "quick", "context": "Question: Which of these animals moves the slowest?\nAnswer:", "choices": [" tiger", " horse", " snail", " rabbit"], "label": 2}
+{"id": "quick-comparisons-005", "task": "quick", "context": "Question: Which of these things is the heaviest?\nAnswer:", "choices": [" cup", " car", " egg", " pen"], "label": 1}
+{"id": "quick-comparisons-006", "task": "quick", "context": "Question: Which of these things is the lightest?\nAnswer:", "choices": [" boulder", " bicycle", " feather", " hammer"], "label": 2}
+{"id": "quick-comparisons-007", "task": "quick", "context": "Question: Which of these is the hottest?\nAnswer:", "choices": [" rain", " ice", " snow", " fire"], "label": 3}
+{"id": "quick-comparisons-008", "task": "quick", "context": "Question: Which of these is the coldest?\nAnswer:", "choices": [" lava", " steam", " ice", " fire"], "label": 2}
+{"id": "quick-comparisons-009", "task": "quick", "context": "Question: Which of these is the tallest?\nAnswer:", "choices": [" doghouse", " mountain", " bicycle", " mailbox"], "label": 1}
+{"id": "quick-comparisons-010", "task": "quick", "context": "Question: Which of these is the longest?\nAnswer:", "choices": [" river", " finger", " pencil", " spoon"], "label": 0}
+{"id": "quick-comparisons-011", "task": "quick", "context": "Question: Which of these holds the most water?\nAnswer:", "choices": [" lake", " ocean", " pond", " puddle"], "label": 1}
+{"id": "quick-comparisons-012", "task": "quick", "context": "Question: Which of these foods is the sweetest?\nAnswer:", "choices": [" lemon", " onion", " honey", " garlic"], "label": 2}
+{"id": "quick-comparisons-013", "task": "quick", "context": "Question: Which of these foods tastes sour?\nAnswer:", "choices": [" lemon", " sugar", " honey", " bread"], "label": 0}
+{"id": "quick-comparisons-014", "task": "quick", "context": "Question: Which of these sounds is the loudest?\nAnswer:", "choices": [" raindrop", " thunder", " heartbeat", " whisper"], "label": 1}
+{"id": "quick-comparisons-015", "task": "quick", "context": "Question: Which of these sounds is the quietest?\nAnswer:", "choices": [" siren", " whisper", " scream", " shout"], "label": 1}
+{"id": "quick-comparisons-016", "task": "quick", "context": "Question: Which of these is the hardest?\nAnswer:", "choices": [" butter", " sponge", " pillow", " stone"], "label": 3}
+{"id": "quick-comparisons-017", "task": "quick", "context": "Question: Which of these is the softest?\nAnswer:", "choices": [" pillow", " brick", " anvil", " hammer"], "label": 0}
+{"id": "quick-comparisons-018", "task": "quick", "context": "Question: Which of these is the sharpest?\nAnswer:", "choices": [" plate", " towel", " spoon", " knife"], "label": 3}
+{"id": "quick-comparisons-019", "task": "quick", "context": "Question: Which of these is a fruit?\nAnswer:", "choices": [" carrot", " apple", " onion", " potato"], "label": 1}
+{"id": "quick-comparisons-020", "task": "quick", "context": "Question: Which of these is a vegetable?\nAnswer:", "choices": [" carrot", " banana", " apple", " grape"], "label": 0}
+{"id": "quick-comparisons-021", "task": "quick", "context": "Question: Which of these is a bird?\nAnswer:", "choices": [" tiger", " shark", " horse", " robin"], "label": 3}
+{"id": "quick-comparisons-022", "task": "quick", "context": "Question: Which of these is a fish?\nAnswer:", "choices": [" parrot", " rabbit", " salmon", " spider"], "label": 2}
+{"id": "quick-comparisons-023", "task": "quick", "context": "Question: Which of these is an insect?\nAnswer:", "choices": [" salmon", " beetle", " rabbit", " parrot"], "label": 1}
+{"id": "quick-comparisons-024", "task": "quick", "context": "Question: Which of these is a tree?\nAnswer:", "choices": [" lily", " moss", " rose", " oak"], "label": 3}
+{"id": "quick-comparisons-025", "task": "quick", "context": "Question: Which of these is a flower?\nAnswer:", "choices": [" cedar", " tulip", " birch", " maple"], "label": 1}
+{"id": "quick-comparisons-026", "task": "quick", "context": "Question: Which of these is a vehicle?\nAnswer:", "choices": [" table", " tower", " towel", " truck"], "label": 3}
+{"id": "quick-comparisons-027", "task": "quick", "context": "Question: Which of these is a tool?\nAnswer:", "choices": [" pillow", " basket", " shovel", " carpet"], "label": 2}
+{"id": "quick-comparisons-028", "task": "quick", "context": "Question: Which of these is a metal?\nAnswer:", "choices": [" sand", " gold", " wood", " wool"], "label": 1}
+{"id": "quick-comparisons-029", "task": "quick", "context": "Question: Which of these animals can fly?\nAnswer:", "choices": [" pigeon", " rabbit", " monkey", " turtle"], "label": 0}
+{"id": "quick-comparisons-030", "task": "quick", "context": "Question: Which of these animals lives in the sea?\nAnswer:", "choices": [" dolphin", " giraffe", " rabbit", " monkey"], "label": 0}
+{"id": "quick-comparisons-031", "task": "quick", "context": "Question: Which of these comes from trees?\nAnswer:", "choices": [" wood", " steel", " glass", " wool"], "label": 0}
+{"id": "quick-comparisons-032", "task": "quick", "context": "Question: Which of these is round?\nAnswer:", "choices": [" box", " door", " book", " ball"], "label": 3}
+{"id": "quick-comparisons-033", "task": "quick", "context": "Question: Which shape has no corners?\nAnswer:", "choices": [" circle", " rectangle", " square", " triangle"], "label": 0}
+{"id": "quick-comparisons-034", "task": "quick", "context": "Question: Which shape has four equal sides?\nAnswer:", "choices": [" oval", " triangle", " circle", " square"], "label": 3}
+{"id": "quick-comparisons-035", "task": "quick", "context": "Question: Which of these numbers is the largest?\nAnswer:", "choices": [" 7", " 2", " 5", " 9"], "label": 3}
+{"id": "quick-comparisons-036", "task": "quick", "context": "Question: Which of these numbers is the smallest?\nAnswer:", "choices": [" 1", " 8", " 6", " 3"], "label": 0}
+{"id": "quick-comparisons-037", "task": "quick", "context": "Question: Which of these numbers is even?\nAnswer:", "choices": [" 5", " 3", " 4", " 7"], "label": 2}
+{"id": "quick-comparisons-038", "task": "quick", "context": "Question: Which of these numbers is odd?\nAnswer:", "choices": [" 4", " 6", " 3", " 2"], "label": 2}
+{"id": "quick-comparisons-039", "task": "quick", "context": "Question: Which of these do people eat?\nAnswer:", "choices": [" bread", " stone", " paper", " glass"], "label": 0}
+{"id": "quick-comparisons-040", "task": "quick", "context": "Question: Which of these is a living thing?\nAnswer:", "choices": [" coin", " sock", " tree", " rock"], "label": 2}
+{"id": "quick-comparisons-041", "task": "quick", "context": "Question: Which of these can you see through?\nAnswer:", "choices": [" brick", " wood", " stone", " glass"], "label": 3}
+{"id": "quick-comparisons-042", "task": "quick", "context": "Question: Which of these floats on water?\nAnswer:", "choices": [" nail", " coin", " rock", " boat"], "label": 3}
+{"id": "quick-comparisons-043", "task": "quick", "context": "Question: Which of these is the biggest?\nAnswer:", "choices": [" cup", " book", " house", " shoe"], "label": 2}
+{"id": "quick-comparisons-044", "task": "quick", "context": "Question: Which of these fruits is red?\nAnswer:", "choices": [" blueberry", " coconut", " pineapple", " strawberry"], "label": 3}
+{"id": "quick-comparisons-045", "task": "quick", "context": "Question: Which of these animals has fur?\nAnswer:", "choices": [" bear", " fish", " crab", " frog"], "label": 0}
+{"id": "quick-comparisons-046", "task": "quick", "context": "Question: Which of these animals has no legs?\nAnswer:", "choices": [" sheep", " horse", " mouse", " snake"], "label": 3}
+{"id": "quick-comparisons-047", "task": "quick", "context": "Question: Which of these vehicles is the fastest?\nAnswer:", "choices": [" bicycle", " tractor", " airplane", " scooter"], "label": 2}
+{"id": "quick-comparisons-048", "task": "quick", "context": "Question: Which of these is the strongest material?\nAnswer:", "choices": [" cloth", " steel", " butter", " paper"], "label": 1}
+{"id": "quick-comparisons-049", "task": "quick", "context": "Question: Which of these breaks most easily when dropped?\nAnswer:", "choices": [" ball", " egg", " coin", " rock"], "label": 1}
+{"id": "quick-comparisons-050", "task": "quick", "context": "Question: Which of these gives light?\nAnswer:", "choices": [" rug", " lamp", " sofa", " desk"], "label": 1}
