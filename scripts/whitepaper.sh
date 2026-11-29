@@ -405,6 +405,14 @@ fi
 # shellcheck disable=SC1091
 source "$WP/choices.env"
 
+# The state-normalized model run once. State normalization alone is the best looped model
+# of the ablations, and its fair opponent has the norm too: the plain no-recurrence model
+# is 256 parameters short of it.
+# shellcheck disable=SC2046
+"$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-wp-statenorm-noloop.toml" \
+  $("$PY" scripts/whitepaper_select.py twin state_norm=true)
+variant wp-statenorm-noloop "$WP/configs/model-wp-statenorm-noloop.toml" 1
+
 # The variants, then the no-loop twin of the eight-expert one. The list depends on results
 # as they land (the control, then the width retest), so it is read again after every run;
 # `tried` keeps a failed variant from being picked twice.
@@ -479,12 +487,22 @@ print(stage, losses[stage])')
   # The no-loop twin: the same model run once.
   "$PY" scripts/whitepaper_variant.py "$WP/configs/model-long.toml" "$WP/configs/model-long-noloop.toml" \
     loop_count_mean=1.0 loop_count_max=1 bptt_passes=1 fixed_loops=false
-  printf 'LONG_MODEL=%s\nLONG_TWIN=%s\nLONG_STAGE=%s\n' "$WP/configs/model-long.toml" \
-    "$WP/configs/model-long-noloop.toml" "$long_stage" >> "$WP/choices.env"
+  # The twin's own 50M run: the state-norm model run once if that is the choice, which
+  # round two already trained, and otherwise a run made below.
+  twin_stage=wp-long-noloop
+  if [ "$long_stage" = wp-abl-statenorm ] && is_done val-wp-statenorm-noloop; then
+    twin_stage=wp-statenorm-noloop
+  fi
+  printf 'LONG_MODEL=%s\nLONG_TWIN=%s\nLONG_STAGE=%s\nLONG_TWIN_STAGE=%s\n' "$WP/configs/model-long.toml" \
+    "$WP/configs/model-long-noloop.toml" "$long_stage" "$twin_stage" >> "$WP/choices.env"
   log "long runs: $(grep -v '^#' "$WP/configs/model-long.toml" | grep -v '^$' | tr '\n' ' ')"
 fi
 # shellcheck disable=SC1091
 source "$WP/choices.env"
+# The chosen model against its twin at 50M tokens, known before the long runs start.
+if [ "${LONG_TWIN_STAGE:-wp-long-noloop}" = wp-long-noloop ]; then
+  variant wp-long-noloop "$LONG_TWIN" 1
+fi
 report
 
 # 4. The 500M runs: the no-loop twin first, as a rehearsal of the recipe over a full
@@ -543,9 +561,8 @@ sft_stage wp-sft-loop configs/whitepaper/sft-500m-loop.toml runs/wp-sft-loop "$D
 sft_stage wp-sft-noloop configs/whitepaper/sft-500m-noloop.toml runs/wp-sft-noloop 1
 
 # 7. Run-to-run spread of the chosen pair at 50M tokens: a second seed of the looped
-# model, and both seeds of its no-loop twin. $LONG_STAGE is the looped model at seed 42.
+# model and of its no-loop twin. $LONG_STAGE and $LONG_TWIN_STAGE are the two at seed 42.
 variant wp-long-s7 "$LONG_MODEL" "1,2,4,8,16" 7
-variant wp-long-noloop "$LONG_TWIN" 1
 variant wp-long-noloop-s7 "$LONG_TWIN" 1 7
 report
 
