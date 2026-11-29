@@ -301,6 +301,9 @@ enum Command {
     },
     /// Zero-shot benchmarks (data/bench, from python/fetch_benchmarks.py) scored by
     /// log-likelihood at each loop count.
+    ///
+    /// For a finetuned model use `--format chat --generate 32`: items are laid out in the
+    /// chat template, and the model's own greedy answers are scored as well.
     Bench {
         /// Checkpoint directory, or a run directory whose latest.json names one.
         #[arg(long)]
@@ -326,6 +329,14 @@ enum Command {
         /// Padded tokens per forward pass.
         #[arg(long, default_value_t = 16384)]
         token_budget: usize,
+        /// `plain` scores each choice after the context as text. `chat` renders the context
+        /// as one user turn and scores each choice as the assistant's text.
+        #[arg(long, default_value = "plain")]
+        format: loopmind_train::BenchFormat,
+        /// Also generate a greedy answer of at most this many tokens per item, and report
+        /// how often it names the correct choice first. 0 turns it off.
+        #[arg(long, default_value_t = 0)]
+        generate: usize,
     },
     /// Write DPO preference pairs: reference answers (chosen) vs. the model's own (rejected).
     DpoPairs {
@@ -908,6 +919,8 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             tokenizer,
             device,
             token_budget,
+            format,
+            generate,
         } => {
             let report = loopmind_train::bench(&loopmind_train::BenchOptions {
                 checkpoint: find_dir(checkpoint)?,
@@ -918,6 +931,8 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 device,
                 tokenizer: find_file(tokenizer)?,
                 token_budget,
+                format,
+                generate,
             })?;
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)?;
