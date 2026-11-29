@@ -503,13 +503,29 @@ source "$WP/choices.env"
 if [ "${LONG_TWIN_STAGE:-wp-long-noloop}" = wp-long-noloop ]; then
   variant wp-long-noloop "$LONG_TWIN" 1
 fi
+# The 500M baseline is the stronger single-pass model at 50M: the chosen model run once,
+# or the plain no-recurrence model. Settings that help a loop can hurt a single pass (the
+# state norm did), and a looped model should be measured against the best single pass of
+# its size, not a handicapped one.
+if ! grep -q '^LONG_BASELINE=' "$WP/choices.env"; then
+  twin_loss=$(best_val "${LONG_TWIN_STAGE:-wp-long-noloop}" 2> /dev/null || echo 99)
+  plain_loss=$(best_val wp-noloop 2> /dev/null || echo 99)
+  if "$PY" -c "import sys; sys.exit(0 if float('$plain_loss') < float('$twin_loss') else 1)"; then
+    printf 'LONG_BASELINE=%s\nLONG_BASELINE_STAGE=%s\n' configs/whitepaper/model-noloop.toml wp-noloop >> "$WP/choices.env"
+  else
+    printf 'LONG_BASELINE=%s\nLONG_BASELINE_STAGE=%s\n' "$LONG_TWIN" "${LONG_TWIN_STAGE:-wp-long-noloop}" >> "$WP/choices.env"
+  fi
+  log "500M baseline: $(grep '^LONG_BASELINE_STAGE=' "$WP/choices.env") (twin $twin_loss, plain no-loop $plain_loss)"
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
 report
 
-# 4. The 500M runs: the no-loop twin first, as a rehearsal of the recipe over a full
-# schedule and a reference curve, then the looped model.
+# 4. The 500M runs: the single-pass baseline first, as a rehearsal of the recipe over a
+# full schedule and a reference curve, then the looped model.
 if ! is_done wp-500m-noloop && [ ! -e runs/wp-500m-noloop/latest.json ]; then
   with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
-  sed -i "s|^model = .*|model = \"$LONG_TWIN\"|" "$WP/configs/pretrain-500m-noloop.toml"
+  sed -i "s|^model = .*|model = \"$LONG_BASELINE\"|" "$WP/configs/pretrain-500m-noloop.toml"
   batch=$(probe_batch "$WP/configs/pretrain-500m-noloop.toml" | tail -1)
   sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-noloop.toml"
   log "500M no-loop micro-batch: $batch"
@@ -561,9 +577,12 @@ sft_stage wp-sft-loop configs/whitepaper/sft-500m-loop.toml runs/wp-sft-loop "$D
 sft_stage wp-sft-noloop configs/whitepaper/sft-500m-noloop.toml runs/wp-sft-noloop 1
 
 # 7. Run-to-run spread of the chosen pair at 50M tokens: a second seed of the looped
-# model and of its no-loop twin. $LONG_STAGE and $LONG_TWIN_STAGE are the two at seed 42.
+# model and of the 500M baseline. $LONG_STAGE and $LONG_BASELINE_STAGE are the two at seed 42.
 variant wp-long-s7 "$LONG_MODEL" "1,2,4,8,16" 7
-variant wp-long-noloop-s7 "$LONG_TWIN" 1 7
+# The plain no-recurrence model already has its second seed (wp-noloop-s7).
+if [ "$LONG_BASELINE_STAGE" != wp-noloop ]; then
+  variant wp-long-noloop-s7 "$LONG_BASELINE" 1 7
+fi
 report
 
 # 8. The recipe ablations, if they did not run before the 500M runs.
