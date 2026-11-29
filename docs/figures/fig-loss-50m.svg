@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="380" viewBox="0 0 680 380" font-family="Inter, Helvetica, Arial, sans-serif">
+<rect width="680" height="380" fill="#ffffff"/>
+<text x="60" y="22" font-size="15" font-weight="600" fill="#191919">Held-out loss by loop count at inference, 50M tokens (lower is better)</text>
+<line x1="60" x2="510" y1="328.0" y2="328.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="52" y="332.0" font-size="11" fill="#666666" text-anchor="end">3.8</text>
+<line x1="60" x2="510" y1="275.2" y2="275.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="52" y="279.2" font-size="11" fill="#666666" text-anchor="end">4</text>
+<line x1="60" x2="510" y1="222.4" y2="222.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="52" y="226.4" font-size="11" fill="#666666" text-anchor="end">4.2</text>
+<line x1="60" x2="510" y1="169.6" y2="169.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="52" y="173.6" font-size="11" fill="#666666" text-anchor="end">4.4</text>
+<line x1="60" x2="510" y1="116.8" y2="116.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="52" y="120.8" font-size="11" fill="#666666" text-anchor="end">4.6</text>
+<line x1="60" x2="510" y1="64.0" y2="64.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="52" y="68.0" font-size="11" fill="#666666" text-anchor="end">4.8</text>
+<text x="60.0" y="346" font-size="11" fill="#666666" text-anchor="middle">1</text>
+<text x="150.0" y="346" font-size="11" fill="#666666" text-anchor="middle">2</text>
+<text x="240.0" y="346" font-size="11" fill="#666666" text-anchor="middle">4</text>
+<text x="330.0" y="346" font-size="11" fill="#666666" text-anchor="middle">8</text>
+<text x="420.0" y="346" font-size="11" fill="#666666" text-anchor="middle">16</text>
+<text x="510.0" y="346" font-size="11" fill="#666666" text-anchor="middle">32</text>
+<line x1="60" x2="510" y1="328" y2="328" stroke="#c2c2c2" stroke-width="1"/>
+<text x="285.0" y="370" font-size="12" fill="#666666" text-anchor="middle">loops at inference (r)</text>
+<text transform="translate(16 196.0) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">loss, nats per token</text>
+<line x1="60" x2="510" y1="238.7" y2="238.7" stroke="#666666" stroke-width="1.5" stroke-dasharray="5 4"/>
+<line x1="60" x2="510" y1="277.7" y2="277.7" stroke="#666666" stroke-width="1.5" stroke-dasharray="5 4"/>
+<line x1="60" x2="78" y1="42" y2="42" stroke="#257de0" stroke-width="2"/>
+<circle cx="69" cy="42" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="84" y="46" font-size="12" fill="#191919">loop mean 4</text>
+<path d="M60.0,190.5 L150.0,217.4 L240.0,222.3 L330.0,213.3 L420.0,195.9 L510.0,176.2" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="60.0" cy="190.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>loop mean 4: 4.321 at 1</title></circle>
+<circle cx="150.0" cy="217.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>loop mean 4: 4.219 at 2</title></circle>
+<circle cx="240.0" cy="222.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>loop mean 4: 4.200 at 4</title></circle>
+<circle cx="330.0" cy="213.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>loop mean 4: 4.235 at 8</title></circle>
+<circle cx="420.0" cy="195.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>loop mean 4: 4.300 at 16</title></circle>
+<circle cx="510.0" cy="176.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>loop mean 4: 4.375 at 32</title></circle>
+<line x1="171" x2="189" y1="42" y2="42" stroke="#f47230" stroke-width="2"/>
+<circle cx="180" cy="42" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="195" y="46" font-size="12" fill="#191919">loop mean 8</text>
+<path d="M60.0,125.3 L150.0,180.3 L240.0,203.4 L330.0,207.3 L420.0,199.5 L510.0,186.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="60.0" cy="125.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>loop mean 8: 4.568 at 1</title></circle>
+<circle cx="150.0" cy="180.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>loop mean 8: 4.359 at 2</title></circle>
+<circle cx="240.0" cy="203.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>loop mean 8: 4.272 at 4</title></circle>
+<circle cx="330.0" cy="207.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>loop mean 8: 4.257 at 8</title></circle>
+<circle cx="420.0" cy="199.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>loop mean 8: 4.287 at 16</title></circle>
+<circle cx="510.0" cy="186.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>loop mean 8: 4.337 at 32</title></circle>
+<text x="520.0" y="180.2" font-size="11" fill="#191919">loop mean 4 4.375</text>
+<text x="520.0" y="193.2" font-size="11" fill="#191919">loop mean 8 4.337</text>
+<text x="518.0" y="242.7" font-size="11" fill="#666666">No recurrence 4.138</text>
+<text x="518.0" y="281.7" font-size="11" fill="#666666">Unshared 10 layers 3.991</text>
+</svg>
