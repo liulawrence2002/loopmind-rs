@@ -136,7 +136,19 @@ The summary number is the mean over the eight tasks. At this scale most tasks si
 
 ### 4.5 Instruction tuning
 
-Both 500M models get the same SFT: 8,000 steps of 16 conversations, with a cosine learning rate from 1e-4 to 1e-5. That is 128,000 conversations, 21% of the 600,620-row training split, a seeded random sample of FABLE's English chat and smol-smoltalk (Ben Allal et al., 2025), filtered to English answers, with any row that repeats an eval prompt dropped. MiniMind's data is left out because its licence includes CC-BY-NC. The tuned models are scored on the same benchmarks, plus FABLE's 2,000 held-out questions in math, logic, science, and JSON ([sft.md](sft.md), [refine.md](refine.md)).
+Both 500M models are tuned twice, on two mixes, with the same schedule: 8,000 steps of 16 conversations and a cosine learning rate from 1e-4 to 1e-5.
+
+**General chat mix.** A seeded random sample of 128,000 conversations, 21% of a 600,620-row training split of FABLE's English chat and smol-smoltalk (Ben Allal et al., 2025). Rows are filtered to English answers, and any row that repeats an eval prompt is dropped. MiniMind's data is left out because its licence includes CC-BY-NC. The loss is the mean over answer tokens, so long answers carry most of the weight.
+
+**Quick-question mix.** Tuning teaches a model of this size how to answer, not new facts, so this mix asks short questions whose answers the model read in pretraining ([data.md](data.md#quick-pairs)):
+
+- 56,046 pairs of the form "What is X?" or "Who was X?", each answered by the first sentence of a Simple English Wikipedia article from the pretraining mix;
+- 30,000 templated sums, differences, and products of small numbers;
+- the general mix's rows whose final answer is at most 128 tokens (181,336 rows).
+
+Any pair that matches a question or an answer of the easy-question set is dropped. That check also found 33 rows of the general mix that repeat a question from the set; they remain in the general mix and are absent from this one. Each row has the same weight in a step, so a one-number answer counts as much as a paragraph. The mix was designed after an independent review of the plan ([notes](../supplementary/research/strategy-review.md)) and before either 500M model existed.
+
+**Scoring.** The tuned models are scored on the same benchmarks, plus FABLE's 2,000 held-out questions in math, logic, science, and JSON ([sft.md](sft.md), [refine.md](refine.md)). The easy-question set is scored three ways: by likelihood in the plain layout, by likelihood in the chat template, and by the answer the model writes. For the last, the model answers each question greedily in at most 32 tokens, and the answer counts if it names the correct choice before any other ([evals/README.md](../evals/README.md)). Likelihood shows what a model prefers among four given answers; the written answer shows what a user would get.
 
 ### 4.6 Decision rules
 
