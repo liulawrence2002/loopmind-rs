@@ -115,7 +115,21 @@ Each round also reports the **cosine** between the ES direction and the gradient
 
 ### Results
 
-*Pending: the first run (32 mirrored pairs, 6 rounds, the no-loop model) is in progress. This section will be filled in from `runs/study/tune-noloop-es.md`.*
+The no-loop 50M model, 32 mirrored pairs (64 scored copies) per round, six rounds, steps of 0.1% of the weights' size. 165 edited items, 155 held out. For comparison, the gradient method on the same items took the edited items from 56.4% to 100% ([weight-study.md, Section 5](weight-study.md#5-editing-the-weights-to-fix-wrong-answers)).
+
+| Weights evolved | Edited items right | Unseen items, same kind | Rise in held-out loss | Total gain in the edited items' margin | Routing decisions changed | Cosine with the gradient |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| *Unedited* | 56.4% | 52.9% | – | – | – | – |
+| All weights (9.9M) | 57.0% | 56.1% | 0.000 | +0.07 | 2.9% | 0.001 |
+| After the last router (3.9M) | 57.0% | 52.9% | 0.000 | +0.01 | 0.0% | 0.002 |
+| Routers only (16,384) | 57.6% | 57.4% | 0.000 | +0.22 | 8.0% | about 0 |
+
+- **With 64 copies per round, evolution does not fix the answers.** No scope moved accuracy beyond noise; with about 160 items, 4 points either way is noise. The gradient method gained about +0.6 in margin per round on the same task; the best evolution scope gained +0.22 over six rounds.
+- **The evolved direction is unrelated to the gradient.** A cosine of 0.001 to 0.003 is what a random direction would give in millions of dimensions. Sixty-four numbers per round cannot locate a direction among millions of weights. This is the sample-efficiency cost in practice, and it matches the paper's populations of hundreds to a million.
+- **The routers are the one place it moved.** Evolving only the 16,384 router weights gained three times the margin of evolving everything, while changing 0.2% of the weights. The gradient predicted no gain at all from those steps (and for some rounds pointed slightly the other way), yet margin rose in five rounds of six, with 8% of routing decisions changed. That is the pattern expected if the gain comes through routing choices, which the gradient cannot see. It is suggestive, not established: accuracy did not move beyond noise.
+- **Nothing was damaged.** Held-out loss did not change for any scope, because the steps were small and mostly in directions that do little.
+
+**What this run does and does not show.** It shows that the naive version works mechanically, that a tiny population is useless for broad edits, and that the routers are the right first target. It does not show that evolution can do something useful here. The next run, already queued, uses 64 pairs on the routers alone, four times the population, made affordable by scoring copies in parallel.
 
 ## How to do this properly here
 
