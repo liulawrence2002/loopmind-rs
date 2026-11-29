@@ -250,7 +250,12 @@ On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r =
 | The same model trained to run once | 4.179 | **31,900** |
 | No recurrence, no norm (from above) | 4.138 | 25,800 |
 
+![Validation loss of three models minus the no-recurrence model's, while training](figures/fig-curves-50m.svg)
+
+*Figure 2. Validation loss during training, minus the no-recurrence model's at the same step; below zero is better. These are the in-training readings on 64 sequences, so the end points differ from the full-split numbers in the table. The original design and the normalized model run once stay behind throughout. The looped model with a normalized state starts level, passes the no-recurrence model at about 29M tokens, and is still pulling away when training ends.*
+
 - The looped model is 0.090 better than its exact twin, and 0.049 better than the best model here that runs once.
+- Its lead was still growing at the end of training (Figure 2), which is a reason to expect it to hold or widen at 500M tokens, though not evidence that it will.
 - Run once, it is worse than its twin (4.217 against 4.179), as before: a model trained to loop gives up some single-pass quality.
 - It still costs 2.3 to 2.8 times the training time per token. At equal training time the single-pass models see more than twice the tokens, and this comparison does not credit them for that.
 - One run of each. Two seeds of the no-recurrence model differ by 0.003; the looped model's own seed spread is in [Section 5.7](#57-seed-spread).
@@ -285,7 +290,7 @@ Held-out loss at 50M tokens on the full validation split.
 
 ![Held-out loss by loop count for four training recipes at 50M tokens](figures/fig-recipe-50m.svg)
 
-*Figure 1. Held-out loss by loop count at inference, for the original design, each of two ablations, and the two together (from the round-two control below). The dashed line is the same parameters run once. Only the state-normalized model with a variable loop count goes below it.*
+*Figure 3. Held-out loss by loop count at inference, for the original design, each of two ablations, and the two together (from the round-two control below). The dashed line is the same parameters run once. Only the state-normalized model with a variable loop count goes below it.*
 
 - **Normalizing the state turns the result around.** With `s = RMSNorm(Core(s) + e)`, the looped model reaches 4.089: 0.111 better than without it, and 0.049 better than the same parameters run once. It cost 256 parameters. The lead appeared after step 300 of 1,526 and grew.
 - **It also flattens the loop curve.** At `r = 32` the normalized model is 0.073 above its best; the original was 0.175 above. Its best is still at the training mean.
