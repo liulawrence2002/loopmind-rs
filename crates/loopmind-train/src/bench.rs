@@ -1264,7 +1264,13 @@ mod tests {
         assert!(markdown.contains("| quick | acc_norm | 80 | 25.0 | 30.0 |"));
         assert!(markdown.contains("## Generated answers"));
         assert!(markdown.contains("at most 32 new tokens, repetition penalty 1.1"));
-        assert!(markdown.contains("| quick | 1 | 80 | 100.0 | 100.0 | 0.0 | 2.0 |"));
+        assert!(markdown.contains("| quick | 1 | 80 | 100.0 | 100.0 | 100.0 | 0.0 | 2.0 |"));
+        // A report written before `said_and_stopped` existed still loads, with it at 0.
+        let older = json.replace("\"said_and_stopped\": 1.0,", "");
+        assert_ne!(older, json);
+        let loaded = serde_json::from_str::<BenchReport>(&older).unwrap();
+        let score = loaded.tasks["quick"]["r1"].generated.as_ref().unwrap();
+        assert_eq!((score.said, score.said_and_stopped), (1.0, 0.0));
     }
 
     #[test]
