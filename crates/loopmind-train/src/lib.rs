@@ -12,7 +12,8 @@ mod run;
 mod schedule;
 mod score;
 mod sft;
-mod study;
+/// The weight-study harness. `supplementary/lab` builds its algorithms on it.
+pub mod study;
 
 pub use bench::{
     bench, bench_markdown, choice_rows, headline_metric, read_task, summarize, BenchItem,

@@ -28,7 +28,7 @@ use crate::run::{load_inference, resolve_checkpoint};
 use crate::TrainError;
 
 /// Rows are padded to a multiple of this many tokens.
-const PAD_MULTIPLE: usize = 8;
+pub const PAD_MULTIPLE: usize = 8;
 
 #[derive(Debug, Clone)]
 pub struct StudyOptions {
@@ -55,7 +55,8 @@ pub struct Contrast {
     pub bad: SftRow,
 }
 
-pub(crate) struct Loaded {
+/// A checkpoint loaded for a study, with one contrast per benchmark item.
+pub struct Loaded {
     pub engine: PretrainEngine,
     pub pad: u16,
     pub contrasts: Vec<Contrast>,
@@ -99,7 +100,7 @@ fn spread(items: Vec<BenchItem>, limit: usize) -> Vec<BenchItem> {
 
 /// Load the checkpoint and build one contrast per item: the correct choice against the
 /// wrong choice this model scores highest.
-pub(crate) fn load(options: &StudyOptions) -> Result<Loaded, TrainError> {
+pub fn load(options: &StudyOptions) -> Result<Loaded, TrainError> {
     let tokenizer = LoopTokenizer::from_file(&options.tokenizer)
         .map_err(|error| TrainError::new(error.to_string()))?;
     let pad = tokenizer
@@ -149,7 +150,7 @@ pub(crate) fn load(options: &StudyOptions) -> Result<Loaded, TrainError> {
 }
 
 /// `logprob(correct) - logprob(wrong)` for every contrast, without gradients.
-pub(crate) fn margins(
+pub fn margins(
     engine: &PretrainEngine,
     contrasts: &[Contrast],
     loops: usize,
@@ -170,7 +171,7 @@ pub(crate) fn margins(
 
 /// Each contrast's routing fingerprint: per core layer, the share of routing slots each
 /// expert received over both of its rows. It changes when any token changes experts.
-pub(crate) fn routes(
+pub fn routes(
     engine: &PretrainEngine,
     contrasts: &[Contrast],
     loops: usize,
@@ -196,7 +197,7 @@ pub(crate) fn routes(
 /// (share of items with any routing change, mean share of routing slots that moved)
 /// between two sets of routing fingerprints. The second is a lower bound: two moves that
 /// cancel within one item are not seen.
-pub(crate) fn routing_change(before: &[Vec<f32>], after: &[Vec<f32>], layers: usize) -> (f64, f64) {
+pub fn routing_change(before: &[Vec<f32>], after: &[Vec<f32>], layers: usize) -> (f64, f64) {
     let (mut items, mut slots) = (0usize, 0.0f64);
     for (old, new) in before.iter().zip(after) {
         let moved: f64 = old
@@ -225,11 +226,12 @@ fn readable(value: f64) -> String {
 }
 
 /// The share of margins above zero.
-pub(crate) fn accuracy(margins: &[f32]) -> f64 {
+pub fn accuracy(margins: &[f32]) -> f64 {
     margins.iter().filter(|margin| **margin > 0.0).count() as f64 / margins.len().max(1) as f64
 }
 
-pub(crate) fn mean(values: &[f32]) -> f64 {
+/// The mean of `values`, 0 for none.
+pub fn mean(values: &[f32]) -> f64 {
     values.iter().map(|value| f64::from(*value)).sum::<f64>() / values.len().max(1) as f64
 }
 
@@ -262,7 +264,7 @@ fn expert(name: &str) -> Option<String> {
 }
 
 /// Weight matrices: everything except the normalization gains.
-fn is_matrix(tensor: &NamedTensor) -> bool {
+pub fn is_matrix(tensor: &NamedTensor) -> bool {
     tensor.shape.len() >= 2
 }
 
@@ -928,7 +930,8 @@ struct BasePath {
     noise_tokens: Vec<u32>,
 }
 
-fn softmax(logits: &[f32], temperature: f32) -> Vec<f32> {
+/// Probabilities from logits at a temperature.
+pub fn softmax(logits: &[f32], temperature: f32) -> Vec<f32> {
     let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let mut probs: Vec<f32> = logits
         .iter()
@@ -947,7 +950,7 @@ fn softmax(logits: &[f32], temperature: f32) -> Vec<f32> {
 
 /// The token whose slice of the cumulative distribution holds `draw`. The same draw on a
 /// nearby distribution gives the same token unless the draw falls where they differ.
-fn pick(probs: &[f32], draw: f64) -> u32 {
+pub fn pick(probs: &[f32], draw: f64) -> u32 {
     let mut running = 0.0f64;
     for (index, prob) in probs.iter().enumerate() {
         running += f64::from(*prob);
@@ -961,7 +964,7 @@ fn pick(probs: &[f32], draw: f64) -> u32 {
 /// Sample by adding fixed Gumbel noise to each token's log-probability and taking the
 /// largest. The noise for a step depends only on `seed` and `step`, so two models share it.
 /// A token keeps winning unless its own score, or a rival's, moves by more than their gap.
-fn pick_with_noise(probs: &[f32], seed: u64, step: usize) -> u32 {
+pub fn pick_with_noise(probs: &[f32], seed: u64, step: usize) -> u32 {
     let stream = mix(seed ^ mix(step as u64 + 1));
     let mut best = (f64::NEG_INFINITY, 0u32);
     for (index, prob) in probs.iter().enumerate() {
@@ -977,7 +980,7 @@ fn pick_with_noise(probs: &[f32], seed: u64, step: usize) -> u32 {
 }
 
 /// The SplitMix64 finalizer: nearby inputs give unrelated outputs.
-fn mix(mut value: u64) -> u64 {
+pub fn mix(mut value: u64) -> u64 {
     value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     value ^ (value >> 31)
@@ -1055,7 +1058,9 @@ pub struct PerturbOptions {
     pub val_sequences: usize,
 }
 
-pub(crate) struct Probe {
+/// Held-out text and sampled continuations of the unedited model, for measuring what an
+/// edit did to loss and to sampling.
+pub struct Probe {
     val: Vec<PretrainBatch>,
     paths: Vec<BasePath>,
     temperature: f32,
@@ -1064,10 +1069,7 @@ pub(crate) struct Probe {
 
 impl Probe {
     /// Held-out batches, and continuations sampled from `engine` as it is now.
-    pub(crate) fn new(
-        engine: &PretrainEngine,
-        options: &PerturbOptions,
-    ) -> Result<Self, TrainError> {
+    pub fn new(engine: &PretrainEngine, options: &PerturbOptions) -> Result<Self, TrainError> {
         let loops = options.study.loops;
         let mut loader = PretrainLoader::from_dir(&options.study.data_dir.join("val"), 42)?;
         let mut cursor = EpochCursor::new(42 ^ 0x5A17);
@@ -1123,7 +1125,13 @@ impl Probe {
         })
     }
 
-    pub(crate) fn val_loss(&self, engine: &PretrainEngine) -> Result<f64, TrainError> {
+    /// The held-out batches the loss is measured on.
+    pub fn val_batches(&self) -> &[PretrainBatch] {
+        &self.val
+    }
+
+    /// Mean next-token loss of `engine` on the held-out batches.
+    pub fn val_loss(&self, engine: &PretrainEngine) -> Result<f64, TrainError> {
         let mut total = 0.0;
         for batch in &self.val {
             total += f64::from(engine.validate(batch, self.loops)?);
@@ -1132,7 +1140,7 @@ impl Probe {
     }
 
     /// How far `engine`'s sampling has moved from the model the paths were drawn from.
-    pub(crate) fn drift(&self, engine: &PretrainEngine) -> Result<SamplingDrift, TrainError> {
+    pub fn drift(&self, engine: &PretrainEngine) -> Result<SamplingDrift, TrainError> {
         let (mut tv, mut kl, mut same_token, mut same_top) = (0.0f64, 0.0f64, 0usize, 0usize);
         let (mut steps, mut split_sum, mut identical) = (0usize, 0usize, 0usize);
         let (mut same_noise, mut noise_split_sum, mut noise_identical) = (0usize, 0usize, 0usize);
@@ -1224,7 +1232,7 @@ impl Probe {
 }
 
 /// Size and extent of a weight edit over the matrices: (share changed, relative change).
-pub(crate) fn edit_size(before: &[NamedTensor], after: &[NamedTensor]) -> (f64, f64) {
+pub fn edit_size(before: &[NamedTensor], after: &[NamedTensor]) -> (f64, f64) {
     let (mut changed, mut count) = (0u64, 0u64);
     let (mut delta, mut norm) = (0.0f64, 0.0f64);
     for (old, new) in before.iter().zip(after).filter(|(old, _)| is_matrix(old)) {
@@ -1403,7 +1411,7 @@ impl EditScope {
 
     /// Whether this scope may change `tensor`. `TopGradient` and `Random` choose single
     /// weights, so they answer for the matrices as a whole.
-    fn covers(self, tensor: &NamedTensor, last_core: usize, loops: usize) -> bool {
+    pub fn covers(self, tensor: &NamedTensor, last_core: usize, loops: usize) -> bool {
         if !is_matrix(tensor) {
             return false;
         }
@@ -1431,7 +1439,7 @@ impl EditScope {
     }
 
     /// Zero the gradient entries this scope may not change.
-    fn mask(self, grads: &mut [NamedTensor], last_core: usize, loops: usize, seed: u64) {
+    pub fn mask(self, grads: &mut [NamedTensor], last_core: usize, loops: usize, seed: u64) {
         let fraction = 0.01;
         match self {
             Self::Dense => {
@@ -1497,13 +1505,13 @@ pub struct EsOptions {
 }
 
 /// Standard normal draws from a seed, by Box-Muller on a SplitMix64 stream.
-struct Normals {
+pub struct Normals {
     state: u64,
     spare: Option<f32>,
 }
 
 impl Normals {
-    fn new(seed: u64) -> Self {
+    pub fn new(seed: u64) -> Self {
         Self {
             state: mix(seed),
             spare: None,
@@ -1515,7 +1523,9 @@ impl Normals {
         ((mix(self.state) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
     }
 
-    fn next(&mut self) -> f32 {
+    /// The next standard normal draw.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> f32 {
         if let Some(value) = self.spare.take() {
             return value;
         }
@@ -1527,7 +1537,7 @@ impl Normals {
 }
 
 /// `A Bᵀ / sqrt(rank)` for a `[rows, cols]` matrix, row-major. Every entry has variance 1.
-fn low_rank_noise(seed: u64, rows: usize, cols: usize, rank: usize) -> Vec<f32> {
+pub fn low_rank_noise(seed: u64, rows: usize, cols: usize, rank: usize) -> Vec<f32> {
     let rank = rank.max(1);
     let mut normals = Normals::new(seed);
     let a: Vec<f32> = (0..rows * rank).map(|_| normals.next()).collect();
@@ -1545,7 +1555,8 @@ fn low_rank_noise(seed: u64, rows: usize, cols: usize, rank: usize) -> Vec<f32> 
     out
 }
 
-fn rms(values: &[f32]) -> f32 {
+/// Root-mean-square of `values`.
+pub fn rms(values: &[f32]) -> f32 {
     (values.iter().map(|value| value * value).sum::<f32>() / values.len().max(1) as f32).sqrt()
 }
 
@@ -1555,7 +1566,7 @@ fn rms(values: &[f32]) -> f32 {
 /// gradient edits climb. Returns the direction, zero outside the scope, and the tuned
 /// items' margins before the round. The engine is left at `current`.
 #[allow(clippy::too_many_arguments)]
-fn evolved_direction(
+pub fn evolved_direction(
     engine: &mut PretrainEngine,
     current: &[NamedTensor],
     tuned: &[Contrast],
@@ -1585,13 +1596,7 @@ fn evolved_direction(
             es.rank,
         )
     };
-    let fitness = |values: &[f32]| -> f64 {
-        values
-            .iter()
-            .map(|margin| -f64::from((-margin).exp().ln_1p()))
-            .sum::<f64>()
-            / values.len().max(1) as f64
-    };
+    let fitness = logistic_fitness;
     let mut differences = Vec::with_capacity(es.pairs);
     for pair in 0..es.pairs {
         let (mut plus, mut minus) = (current.to_vec(), current.to_vec());
@@ -1710,7 +1715,7 @@ pub struct TuneReport {
 }
 
 /// The gradient of `mean_i coeff_i * margin_i` over `items`, and the items' margins.
-fn margin_gradient(
+pub fn margin_gradient(
     engine: &PretrainEngine,
     items: &[&Contrast],
     coeff: &dyn Fn(f32) -> f32,
@@ -1752,12 +1757,57 @@ fn margin_gradient(
     Ok((total.unwrap_or_default(), all_margins))
 }
 
-fn dot(left: &[NamedTensor], right: &[NamedTensor]) -> f64 {
+/// The dot product of two weight lists of the same layout.
+pub fn dot(left: &[NamedTensor], right: &[NamedTensor]) -> f64 {
     left.iter()
         .zip(right)
         .flat_map(|(x, y)| x.values.iter().zip(&y.values))
         .map(|(x, y)| f64::from(*x) * f64::from(*y))
         .sum()
+}
+
+/// Indices of the contrasts to tune, to hold out, and of every other group.
+///
+/// A contrast is a target when its group's name contains one of `targets`. Each target
+/// group's items are split between the tuned and held-out halves by a hash of the item
+/// id, so the split does not follow any pattern in the file order.
+pub fn split_targets(
+    contrasts: &[Contrast],
+    targets: &[String],
+    seed: u64,
+) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
+    let (mut tuned, mut held_out, mut other) = (Vec::new(), Vec::new(), Vec::new());
+    for (index, contrast) in contrasts.iter().enumerate() {
+        if !targets
+            .iter()
+            .any(|target| contrast.group.contains(target.as_str()))
+        {
+            other.push(index);
+            continue;
+        }
+        let hash = contrast
+            .id
+            .bytes()
+            .fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+            });
+        if mix(hash ^ seed).is_multiple_of(2) {
+            tuned.push(index);
+        } else {
+            held_out.push(index);
+        }
+    }
+    (tuned, held_out, other)
+}
+
+/// The objective the edits climb: the mean of `-softplus(-margin)`, the logistic loss on
+/// the margins with its sign flipped. It weights wrong answers most.
+pub fn logistic_fitness(margins: &[f32]) -> f64 {
+    margins
+        .iter()
+        .map(|margin| -f64::from((-margin).exp().ln_1p()))
+        .sum::<f64>()
+        / margins.len().max(1) as f64
 }
 
 /// Edit the weights to fix wrong answers, one scope at a time, and measure what else moves.
@@ -1775,32 +1825,7 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
         checkpoint,
     } = load(study)?;
     let loops = study.loops;
-    let is_target = |contrast: &Contrast| {
-        options
-            .targets
-            .iter()
-            .any(|target| contrast.group.contains(target.as_str()))
-    };
-    // Split each target group's items between the tuned and held-out halves by a hash of
-    // the item id, so the split does not follow any pattern in the file order.
-    let (mut tuned, mut held_out, mut other) = (Vec::new(), Vec::new(), Vec::new());
-    for (index, contrast) in contrasts.iter().enumerate() {
-        if !is_target(contrast) {
-            other.push(index);
-            continue;
-        }
-        let hash = contrast
-            .id
-            .bytes()
-            .fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
-            });
-        if mix(hash ^ study.seed).is_multiple_of(2) {
-            tuned.push(index);
-        } else {
-            held_out.push(index);
-        }
-    }
+    let (tuned, held_out, other) = split_targets(&contrasts, &options.targets, study.seed);
     if tuned.is_empty() || held_out.is_empty() {
         return Err(TrainError::new(format!(
             "no group matches the targets {:?}; item ids look like {}",

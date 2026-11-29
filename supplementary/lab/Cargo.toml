@@ -1,0 +1,27 @@
+[package]
+name = "loopmind-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Starter code for weight-editing algorithms and gradient-free training modes on a LoopMind checkpoint."
+
+[[bin]]
+name = "loopmind-lab"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+loopmind-data = { workspace = true }
+loopmind-model = { workspace = true }
+loopmind-tokenizer = { workspace = true }
+loopmind-train = { workspace = true }
+serde = { workspace = true }
+serde_json = "1"
+
+[features]
+default = []
+wgpu = ["loopmind-model/wgpu"]
+cuda = ["loopmind-model/cuda"]

@@ -4125,6 +4125,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "loopmind-lab"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "loopmind-data",
+ "loopmind-model",
+ "loopmind-tokenizer",
+ "loopmind-train",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "loopmind-model"
 version = "0.1.0"
 dependencies = [
