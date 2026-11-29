@@ -181,6 +181,10 @@ cargo run -p moe-bakeoff --release --features cuda   # RTX 4070 Laptop, needs th
 | M4 | Pretrain loop: AdamW, sampled loop counts, truncated backprop, checkpoints. Done. See [docs/pretrain.md](docs/pretrain.md). |
 | M5 | SFT and the chat CLI. Done. See [docs/sft.md](docs/sft.md). |
 | M6 | Held-out eval, loop-dial tuning, a low-LR refinement pass, and self-generated DPO. Done: the refinement pass is kept, and DPO was discarded. See [docs/refine.md](docs/refine.md). |
+| M7 | The whitepaper experiments: standard benchmarks, same-size and same-compute baselines, recipe ablations, and 500M-token runs, as one resumable pipeline. In progress. See [docs/whitepaper.md](docs/whitepaper.md). |
+| M8 | The weight study: which weights carry an answer, what editing them does, and starter code for editing and gradient-free training. In progress. See [docs/weight-study.md](docs/weight-study.md) and [supplementary/](supplementary/). |
+
+[docs/README.md](docs/README.md) maps every document and script.
 
 
 ## Hardware

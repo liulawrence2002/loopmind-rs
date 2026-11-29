@@ -32,8 +32,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # One test at a time. Burn draws a model's initial weights lazily from one shared
+      # generator, so tests that build seeded models in parallel reseed each other, and
+      # two of them then fail about one run in three.
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace -- --test-threads=1
 
       - name: Parameter census
         run: cargo run -p loopmind -- params
