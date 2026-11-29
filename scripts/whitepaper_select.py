@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Choose the looped model for the long runs from the 50M-token results.
+
+Two commands, both printing shell-style `KEY=value` lines for scripts/whitepaper.sh:
+
+    scripts/whitepaper_select.py base      # after the first four ablations
+    scripts/whitepaper_select.py final     # after the round-two variants
+
+The rules were written before the round-two variants were trained (docs/whitepaper.md,
+Section 4.6). Loss is the best held-out loss over loop counts on the full validation
+split, from runs/bench/val-<stage>.json. A change is adopted only when it beats what it
+replaces by the threshold T, and its lead in the in-training validation must hold at
+steps 1,000 and 1,500 without halving between them, so that one lucky reading at the end
+of a run is not enough.
+
+`base` decides which of the first ablations become part of every round-two variant.
+`final` decides, factor by factor, the configuration for the 500M runs, and whether that
+exact combination has already been trained.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BENCH = ROOT / "runs" / "bench"
+REFERENCE = "wp-loop4"
+
+# Round-two variants: stage name -> the settings it adds to the base. `wide` marks the
+# variants built on eight active experts; `scripts/whitepaper.sh` builds them from this
+# same table through `variants`.
+WIDE = ["experts_per_token=8"]
+PLAIN = ['inject="none"', "residual_scale=0.5"]
+VARIANTS = {
+    "wp-r2-w8": WIDE,
+    "wp-r2-soft": ['routing="soft"'],
+    "wp-r2-plain4": WIDE + PLAIN,
+    "wp-r2-plain2": WIDE + PLAIN + ["loop_count_mean=2.0", "loop_count_max=2", "bptt_passes=2", "fixed_loops=true"],
+    "wp-r2-deep": WIDE + ["deep_supervision=0.5"],
+    "wp-r2-sampled": WIDE + ['routing="sampled-top-k"', "router_noise=0.5"],
+    "wp-r2-balance": WIDE + ['balance_over_passes="mean"'],
+}
+# Variants that drop re-injection do not take the state norm, which normalizes after it.
+NO_STATE_NORM = {"wp-r2-plain4", "wp-r2-plain2"}
+NO_LOOP = ["loop_count_mean=1.0", "loop_count_max=1", "bptt_passes=1", "fixed_loops=false"]
+
+
+def loss(stage: str):
+    """Best held-out loss over loop counts, or None when the stage has no report."""
+    try:
+        report = json.loads((BENCH / f"val-{stage}.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return min(report["loss"].values())
+
+
+def curve(stage: str) -> dict:
+    """In-training validation: step -> best loss over loop counts."""
+    run = {"wp-500m-loop": "pretrain-500m"}.get(stage, stage)
+    out = {}
+    try:
+        with open(ROOT / "runs" / run / "metrics.jsonl") as handle:
+            for line in handle:
+                row = json.loads(line)
+                if row.get("val_loss"):
+                    out[row["step"]] = min(row["val_loss"].values())
+    except OSError:
+        pass
+    return out
+
+
+def threshold() -> tuple[float, float]:
+    """(T, d): d is the gap between two seeds of the no-loop model, T = max(0.03, 2d)."""
+    first, second = loss("wp-noloop"), loss("wp-noloop-s7")
+    gap = abs(first - second) if first is not None and second is not None else 0.0
+    return max(0.03, 2 * gap), gap
+
+
+def lead_holds(candidate: str, incumbent: str) -> bool:
+    """The candidate leads at steps 1,000 and 1,500, and the lead has not halved."""
+    ours, theirs = curve(candidate), curve(incumbent)
+    try:
+        early = theirs[1000] - ours[1000]
+        late = theirs[1500] - ours[1500]
+    except KeyError:
+        return True  # a run without those steps (other schedule) is judged on the final loss
+    return early > 0 and late > 0 and late >= 0.5 * early
+
+
+def beats(candidate: str, incumbent: str, margin: float) -> bool:
+    ours, theirs = loss(candidate), loss(incumbent)
+    if ours is None or theirs is None:
+        return False
+    return ours <= theirs - margin and lead_holds(candidate, incumbent)
+
+
+def base_overrides() -> tuple[list[str], list[str]]:
+    """Settings every round-two variant starts from, and why."""
+    notes, overrides = [], []
+    reference = loss(REFERENCE)
+    fixed, norm = loss("wp-abl-fixed4"), loss("wp-abl-statenorm")
+    # A fixed loop count is kept unless it is clearly worse: it allows batched training.
+    if fixed is not None and reference is not None and fixed <= reference + 0.03:
+        overrides.append("fixed_loops=true")
+        notes.append(f"fixed loops kept: {fixed:.3f} against {reference:.3f}")
+    elif fixed is not None:
+        notes.append(f"fixed loops dropped: {fixed:.3f} against {reference:.3f}")
+    if beats("wp-abl-statenorm", REFERENCE, 0.03):
+        overrides.append("state_norm=true")
+        notes.append(f"state norm adopted: {norm:.3f} against {reference:.3f}")
+    elif norm is not None:
+        notes.append(f"state norm not adopted: {norm:.3f} against {reference:.3f}")
+    return overrides, notes
+
+
+def variant_overrides(stage: str, base: list[str]) -> list[str]:
+    kept = [item for item in base if not (stage in NO_STATE_NORM and item.startswith("state_norm"))]
+    return merge(kept, VARIANTS[stage])
+
+
+def merge(first: list[str], second: list[str]) -> list[str]:
+    """`second` on top of `first`: a key in both takes the later value."""
+    values = {}
+    for item in first + second:
+        key, _, value = item.partition("=")
+        values[key] = value
+    return [f"{key}={value}" for key, value in values.items()]
+
+
+def final_choice(base: list[str]) -> tuple[list[str], str, list[str]]:
+    """(settings for the long run, the stage that already has them or '', notes)."""
+    margin, gap = threshold()
+    notes = [f"threshold T = {margin:.3f} (seed gap {gap:.3f})"]
+    # The incumbent is the best run made of base settings alone.
+    incumbents = [stage for stage in (REFERENCE, "wp-abl-fixed4", "wp-abl-statenorm") if loss(stage) is not None]
+    incumbent = min(incumbents, key=loss)
+    chosen, extra = incumbent, []
+    notes.append(f"start from {incumbent} at {loss(incumbent):.3f}")
+    # Width: eight active experts cost nothing in training here, so any improvement counts.
+    if loss("wp-r2-w8") is not None and loss("wp-r2-w8") < loss(incumbent):
+        chosen, extra = "wp-r2-w8", list(WIDE)
+        notes.append(f"top-8 adopted at {loss('wp-r2-w8'):.3f}")
+    # Routing, recipe, deep supervision, balance: each must beat the current choice by T.
+    routing = [stage for stage in ("wp-r2-soft", "wp-r2-sampled") if beats(stage, chosen, margin)]
+    recipe = [stage for stage in ("wp-r2-plain4", "wp-r2-plain2") if beats(stage, chosen, margin)]
+    singles = [stage for stage in ("wp-r2-deep", "wp-r2-balance") if beats(stage, chosen, margin)]
+    picked = []
+    if routing:
+        picked.append(min(routing, key=loss))
+    if recipe:
+        # Two loops are cheaper: prefer them unless four loops are better by T.
+        if "wp-r2-plain2" in recipe and not ("wp-r2-plain4" in recipe and beats("wp-r2-plain4", "wp-r2-plain2", margin)):
+            picked.append("wp-r2-plain2")
+        else:
+            picked.append(min(recipe, key=loss))
+    picked += singles
+    for stage in picked:
+        notes.append(f"{stage} adopted at {loss(stage):.3f}")
+    settings = merge(base, extra)
+    for stage in picked:
+        # A variant's evidence is for all of its settings, eight active experts included.
+        settings = merge(settings, VARIANTS[stage])
+        if stage in NO_STATE_NORM:
+            settings = [item for item in settings if not item.startswith("state_norm")]
+    if not picked:
+        if chosen == "wp-r2-w8":
+            return settings, chosen, notes
+        # The base may combine ablations that were only ever trained apart.
+        trained_as = {"wp-loop4": [], "wp-abl-fixed4": ["fixed_loops=true"], "wp-abl-statenorm": ["state_norm=true"]}
+        same = sorted(settings) == sorted(trained_as[incumbent])
+        if not same:
+            notes.append("the base combines settings that were trained apart: one more run")
+        return settings, incumbent if same else "", notes
+    if len(picked) == 1:
+        # One change beyond the width: that variant was trained as it is.
+        return variant_overrides(picked[0], base), picked[0], notes
+    notes.append("the chosen combination has not been trained: one more run")
+    return settings, "", notes
+
+
+def read_base() -> list[str]:
+    path = ROOT / "runs" / "whitepaper" / "choices.env"
+    try:
+        for line in path.read_text().splitlines():
+            if line.startswith("R2_BASE="):
+                value = line.split("=", 1)[1].strip().strip("'")
+                return value.split() if value else []
+    except OSError:
+        pass
+    return []
+
+
+def main() -> None:
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if command == "base":
+        overrides, notes = base_overrides()
+        print(f"R2_BASE='{' '.join(overrides)}'")
+        print("# " + "; ".join(notes), file=sys.stderr)
+    elif command == "variants":
+        # stage, then its settings, one variant per line, for the shell to loop over.
+        base = read_base()
+        for stage in VARIANTS:
+            print(stage, " ".join(variant_overrides(stage, base)))
+    elif command == "twin":
+        # The no-loop twin of a settings list given as arguments.
+        print(" ".join(merge(sys.argv[2:], NO_LOOP)))
+    elif command == "final":
+        settings, stage, notes = final_choice(read_base())
+        print(f"R2_SETTINGS='{' '.join(settings)}'")
+        print(f"R2_TRAINED={stage}")
+        print("# " + "; ".join(notes), file=sys.stderr)
+    else:
+        raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
