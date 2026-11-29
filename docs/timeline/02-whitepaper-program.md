@@ -289,7 +289,7 @@ The rules as they stand are in [whitepaper.md, Section 4.6](../whitepaper.md#46-
 | Micro-batch: 2 or 4 sequences per pass only if at least 10% faster | 11-29 02:25 (`1e8d1c5`) | the review's point that the GPU read 23% busy | none | 03:52: batch of 1 |
 | Second seeds | 11-28 12:07: the original 50M pair | nothing trained | 11-29 02:25: the no-recurrence seed moved early to set T. 05:18: the stage follows the chosen model and its twin. With rule 5 revised, the baseline's second seed (`wp-noloop-s7`) already exists | the looped model's second seed is still to run |
 
-## 9. State now (2026-11-29, about 16:20)
+## 9. State now (2026-11-29, 18:35, paused for a reboot)
 
 **Results at 50M tokens.** One seed each unless noted. Held-out loss is on the full validation split. BLiMP and the easy set are at the `r` with the best loss. The easy set is `acc_norm` with chance at 25%. Speeds from the mean-8 run on are lowered by CPU jobs sharing the machine, and the 2-loop plain run's by a thermal clamp.
 
@@ -314,6 +314,7 @@ The rules as they stand are in [whitepaper.md, Section 4.6](../whitepaper.md#46-
 | `wp-r2b-deep` | deep supervision, state norm | 4.112 (4) | 4.194 | 57.3 | 34.0 | 10,110 |
 | `wp-r2b-sampled` | sampled routing, state norm | 4.176 (4) | 4.264 | 57.4 | 31.2 | 10,656 |
 | `wp-r2b-balance` | averaged balance loss, state norm | 4.092 (4) | 4.213 | 57.1 | 31.5 | 11,002 |
+| `wp-r2-w8-noloop` | top-8, state norm, run once | 4.161 (1) | 4.161 | 57.7 | 35.0 | |
 
 BLiMP spans 55.2–58.9% and the easy set 32.0–35.0% across these runs. Two seeds of one model differ by 1.1 BLiMP points, so neither ranks the models.
 
@@ -329,7 +330,9 @@ BLiMP spans 55.2–58.9% and the easy set 32.0–35.0% across these runs. Two se
 
 If the remaining variant does not beat 4.089 by 0.03 with its lead holding, the code chooses state norm alone for the long runs. It needs no extra 50M run, since that exact model is `wp-abl-statenorm` and its twin is `wp-statenorm-noloop`. The baseline would then be the plain no-recurrence model (4.138 against 4.179).
 
-**Sampled routing** finished at 16:17 and scored 4.176 at 16:20, behind state norm at steps 1,000 and 1,500 as well. The averaged balance loss finished at 17:55 level with state norm (4.092), so it is not adopted either. One descriptive run remains in round two: the top-8 no-loop twin.
+**Sampled routing** finished at 16:17 and scored 4.176 at 16:20, behind state norm at steps 1,000 and 1,500 as well. The averaged balance loss finished at 17:55 level with state norm (4.092), so it is not adopted either. The top-8 model run once finished at 18:31 (4.161); it is descriptive and decides nothing. Round two is complete.
+
+**The choice, recorded at 18:31:40** in `runs/whitepaper/choices.env`: `R2_SETTINGS='state_norm=true'`, trained as `wp-abl-statenorm`; the 500M baseline is `wp-noloop` (4.138 against the twin's 4.179). The pipeline was then stopped for a reboot (`scripts/pause_all.sh`, 18:35) and resumes at the equal-time control. See [handoff.md](../../handoff.md).
 
 **Planned order of what remains** (`scripts/whitepaper.sh`; times are the session's estimates at 15:41, before any delay from heat or a suspend):
 
