@@ -156,7 +156,7 @@ def line_chart(path: Path, title: str, x_label: str, y_label: str, series, refs=
     y = y0
     while y <= y1 + 1e-9:
         out.append(f'<line x1="{left}" x2="{width - right}" y1="{py(y):.1f}" y2="{py(y):.1f}" stroke="{GRID}" stroke-width="1"/>')
-        out.append(f'<text x="{left - 8}" y="{py(y) + 4:.1f}" font-size="11" fill="{INK2}" text-anchor="end">{y:g}</text>')
+        out.append(f'<text x="{left - 8}" y="{py(y) + 4:.1f}" font-size="11" fill="{INK2}" text-anchor="end">{round(y, 9):g}</text>')
         y += step
     ticks = sorted(set(xs))
     ticks = ticks[:: max(1, -(-len(ticks) // 11))]
@@ -351,6 +351,23 @@ def main() -> None:
         line_chart(WP / "fig-recipe-50m.svg", "Held-out loss by loop count: four training recipes, 50M tokens (lower is better)",
                    "loops at inference (r)", "loss, nats per token", recipe_series,
                    [("No recurrence", once["loss"]["r1"])] if once else [], log2=True, fmt="{:.3f}")
+    # In-training validation of the main comparison, as the gap to the no-recurrence model
+    # at the same step: the curves themselves overlap at any readable scale.
+    def val_curve(run):
+        return {row["step"]: min(row["val_loss"].values()) for row in metrics(run) if row.get("val_loss")}
+    reference = val_curve("wp-noloop")
+    curves = []
+    for label, run in [("Looped, state norm", "wp-abl-statenorm"), ("As designed", "wp-loop4"),
+                       ("State norm, run once", "wp-statenorm-noloop")]:
+        own = val_curve(run)
+        points = [(step * 32768 / 1e6, own[step] - reference[step]) for step in sorted(own)
+                  if step in reference and step >= 200]
+        if points:
+            curves.append((label, points))
+    if reference and len(curves) > 1:
+        line_chart(WP / "fig-curves-50m.svg", "Validation loss minus the no-recurrence model's, while training (below 0 is better)",
+                   "tokens seen (millions)", "difference in loss, nats per token", curves,
+                   [("No recurrence", 0.0)], x_fmt=lambda x: f"{x:.0f}", fmt="{:+.3f}", markers=False)
     if ablation_rows:
         out += ["## Recipe ablations at 50M tokens", "",
                 "Each ablation is LoopMind (loop mean 4) with one change, trained and scored like the 50M runs above. "
