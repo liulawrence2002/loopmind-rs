@@ -111,7 +111,7 @@ After these four were chosen, a review of published work on looped and mixture-o
 4. **Routing.** Route once and reuse the choice on later passes as a diagnostic: if that *helps*, routing flips are the problem. Then router noise in training, or a balance method that does not pull scores toward ties.
 5. **Backpropagation depth that grows with the loop count.** The mean-8 model here was trained through only its last 4 passes. Its poor result may be that truncation and not the depth.
 
-None of these is in the pipeline yet. They are the next round if the first four do not close the gap.
+Since this was written, items 1, 2, and part of 4 have been built into the pipeline as "round two", along with soft routing and a loss on earlier passes; [whitepaper.md, Section 3](whitepaper.md#3-comparison-models) lists the variants and Section 4.6 the rules that choose among them. Routing once per token and the contractive re-injection are not in it.
 
 ### Fairness checks, whatever the outcome
 
