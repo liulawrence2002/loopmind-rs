@@ -132,6 +132,11 @@ pub struct GeneratedScore {
     pub max_new: usize,
     /// Share of answers that name the correct choice before any other choice.
     pub said: f64,
+    /// Share of answers that do that and also ended on a stop token. An answer that runs
+    /// to the cap has more chances to name a choice in passing, so this is the stricter
+    /// number. 0 in reports written before the field existed.
+    #[serde(default)]
+    pub said_and_stopped: f64,
     /// Share of answers that ended on a stop token before `max_new` tokens.
     pub stopped: f64,
     /// Share of answers in which some run of four tokens occurs twice.
@@ -472,11 +477,13 @@ pub fn summarize_generated(
     // `count` indexes spread evenly over the items, in order.
     let sampled: HashSet<usize> = (0..count).map(|slot| slot * items.len() / count).collect();
     let (mut said, mut stopped, mut repeated, mut tokens) = (0usize, 0usize, 0usize, 0usize);
+    let mut said_and_stopped = 0usize;
     let mut samples = Vec::new();
     for (index, (item, (ids, text))) in items.iter().zip(answers).enumerate() {
         let verdict = said_verdict(text, &item.choices, item.label);
         let ended = ids.len() < max_new;
         said += usize::from(verdict == SaidVerdict::Correct);
+        said_and_stopped += usize::from(verdict == SaidVerdict::Correct && ended);
         stopped += usize::from(ended);
         repeated += usize::from(has_repeated_ngram(ids, REPEAT_NGRAM));
         tokens += ids.len();
@@ -496,6 +503,7 @@ pub fn summarize_generated(
     GeneratedScore {
         max_new,
         said: said as f64 / total,
+        said_and_stopped: said_and_stopped as f64 / total,
         stopped: stopped as f64 / total,
         repeated: repeated as f64 / total,
         mean_tokens: tokens as f64 / total,
@@ -747,8 +755,9 @@ pub fn bench(options: &BenchOptions) -> Result<BenchReport, TrainError> {
                         .collect::<Result<Vec<_>, TrainError>>()?;
                 let generated = summarize_generated(&items, &answers, options.generate);
                 println!(
-                    "bench {task} r{loops} generated: said {:.4} stopped {:.4} repeated {:.4} mean tokens {:.1} over {} items, {:.0}s",
+                    "bench {task} r{loops} generated: said {:.4} said and stopped {:.4} stopped {:.4} repeated {:.4} mean tokens {:.1} over {} items, {:.0}s",
                     generated.said,
+                    generated.said_and_stopped,
                     generated.stopped,
                     generated.repeated,
                     generated.mean_tokens,
@@ -841,9 +850,10 @@ fn generated_markdown(report: &BenchReport) -> String {
             };
             max_new = generated.max_new;
             rows.push_str(&format!(
-                "| {task} | {loops} | {} | {:.1} | {:.1} | {:.1} | {:.1} |\n",
+                "| {task} | {loops} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} |\n",
                 score.items,
                 100.0 * generated.said,
+                100.0 * generated.said_and_stopped,
                 100.0 * generated.stopped,
                 100.0 * generated.repeated,
                 generated.mean_tokens
@@ -854,7 +864,7 @@ fn generated_markdown(report: &BenchReport) -> String {
         return String::new();
     }
     format!(
-        "\n## Generated answers\n\nOne greedy answer per item, at most {max_new} new tokens, repetition penalty {}. Said, stopped, and repeated are percent of items.\n\n| Task | r | Items | Said | Stopped | Repeated | Mean tokens |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n{rows}\n- Said: the correct choice's text is in the answer, and no other choice's text comes before it.\n- Stopped: the answer ended on a stop token before {max_new} tokens.\n- Repeated: some run of {REPEAT_NGRAM} tokens occurs twice in the answer.\n\nThe JSON report holds up to {SAMPLES} sample answers per row of this table.\n",
+        "\n## Generated answers\n\nOne greedy answer per item, at most {max_new} new tokens, repetition penalty {}. The four shares are percent of items.\n\n| Task | r | Items | Said | Said and stopped | Stopped | Repeated | Mean tokens |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n{rows}\n- Said: the correct choice's text is in the answer, and no other choice's text comes before it.\n- Said and stopped: the same, counting only answers that ended on a stop token. Prefer it: an answer that runs to the limit can name a choice in passing.\n- Stopped: the answer ended on a stop token before {max_new} tokens.\n- Repeated: some run of {REPEAT_NGRAM} tokens occurs twice in the answer.\n\nThe JSON report holds up to {SAMPLES} sample answers per row of this table.\n",
         Sampling::greedy().repetition_penalty
     )
 }
@@ -1152,6 +1162,19 @@ mod tests {
         let score = summarize_generated(&items, &answers, 8);
         assert_eq!(score.max_new, 8);
         assert!((score.said - 1.0 / 50.0).abs() < 1e-9, "{score:?}");
+        assert!(
+            (score.said_and_stopped - 1.0 / 50.0).abs() < 1e-9,
+            "{score:?}"
+        );
+        // The right answer inside one that runs to the cap is said, and not said and stopped.
+        let mut rambling = answers.clone();
+        rambling[2] = (vec![9; 8], "Paris Paris Paris".to_string());
+        let loose = summarize_generated(&items, &rambling, 8);
+        assert!((loose.said - 2.0 / 50.0).abs() < 1e-9, "{loose:?}");
+        assert!(
+            (loose.said_and_stopped - 1.0 / 50.0).abs() < 1e-9,
+            "{loose:?}"
+        );
         assert!((score.stopped - 49.0 / 50.0).abs() < 1e-9, "{score:?}");
         assert!((score.repeated - 1.0 / 50.0).abs() < 1e-9, "{score:?}");
         assert!((score.mean_tokens - 11.0 / 50.0).abs() < 1e-9, "{score:?}");

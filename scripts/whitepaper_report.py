@@ -214,9 +214,12 @@ def easy_after_sft(models: list[tuple[str, str]]) -> list[str]:
         generated = {key: score["generated"] for key, score in (chat or {"tasks": {"quick": {}}})["tasks"]["quick"].items()
                      if score.get("generated")}
         if generated:
-            key = max(generated, key=lambda k: generated[k]["said"])
+            # An answer that runs to the limit can name a choice in passing, so the stricter
+            # share is shown; reports from before it existed fall back to the loose one.
+            said = "said_and_stopped" if all("said_and_stopped" in answers for answers in generated.values()) else "said"
+            key = max(generated, key=lambda k: generated[k][said])
             answers = generated[key]
-            cells += [f"{pct(answers['said'])} (r = {loops_of(key)})", pct(answers["stopped"]),
+            cells += [f"{pct(answers[said])} (r = {loops_of(key)})", pct(answers["stopped"]),
                       pct(answers["repeated"]), f"{answers['mean_tokens']:.1f}"]
         else:
             cells += ["", "", "", ""]
@@ -226,8 +229,8 @@ def easy_after_sft(models: list[tuple[str, str]]) -> list[str]:
     return ["", "### Easy questions after SFT", "",
             "400 four-choice questions (evals/quick.jsonl). *Likelihood* is the share where the correct choice is "
             "the most likely of the four (chance 25%), in the plain layout and in the chat template. *Says it* is "
-            "the share of greedy answers of at most 32 tokens that name the correct choice before any other; it has "
-            "no chance level. *Stops* and *repeats* describe those answers at the same loop count.", "",
+            "the share of greedy answers of at most 32 tokens that name the correct choice before any other and end "
+            "on their own; it has no chance level. *Stops* and *repeats* describe those answers at the same loop count.", "",
             "| Model | Likelihood, plain | Likelihood, chat | Says it | Stops | Repeats | Mean tokens |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"] + rows
 

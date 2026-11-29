@@ -107,6 +107,7 @@ a newline or `<|eos|>`. For each loop count the report then adds:
 | Number | Meaning |
 | --- | --- |
 | `said` | The share of answers that contain the correct choice's text, with no other choice's text before it |
+| `said_and_stopped` | The share that do that and also ended on a stop token. Prefer this number: an answer that runs to the limit has more chances to name a choice in passing |
 | `stopped` | The share of answers that ended on a stop token before N tokens. The rest were cut off at N |
 | `repeated` | The share of answers in which some run of four tokens occurs twice, a sign that the model is looping |
 | `mean_tokens` | The mean length of an answer in tokens |
