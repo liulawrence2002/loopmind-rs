@@ -124,6 +124,27 @@ The full eval covers all 2,000 rows, 500 per config, and the answers on 148 of t
 
 The keep rule for this run was macro accuracy at r = 8 greedy of at least `runs/sft-refine`'s 16.1%. The mix reached 11.0%, so `runs/best.json` stays on `runs/sft-refine`. The checkpoint stays in `runs/sft-mix` and can be chosen on the chat page.
 
+## Rehearsal of the quick-question mix
+
+Before the 500M models exist, the two whitepaper mixes ([whitepaper.md, Section 4.5](whitepaper.md#45-instruction-tuning)) were tried on the best 50M-token looped model, `runs/wp-abl-statenorm`. Each ran 600 steps of 16 rows on the CPU with the whitepaper schedule, then the 400 easy questions in chat format with greedy answers of at most 32 tokens at `r = 4` (`runs/preflight/run.sh`).
+
+| Mix | Likelihood (chance 25%) | Says the right answer first | Stops on its own | Repeats | Mean answer length |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| General chat mix, token-weighted | 27.0% | 2.5% | 0.3% | 74.8% | 31.9 tokens |
+| Quick-question mix, row-weighted | 27.8% | 1.5% | 97.0% | 4.0% | 10.4 tokens |
+
+To "What is 5 - 2?" the two models said:
+
+```text
+general: The 3-thestestestestestestestestestester is the most of the mostestestestestestestest...
+quick:   The answer is 3.
+```
+
+- **The quick mix teaches the form in 600 steps.** Its answers are one short sentence that ends; the general mix's run to the 32-token limit and three quarters of them loop.
+- **Neither model knows the answers.** Both are at chance by likelihood, and both name the correct choice in about 2% of answers. A 50M-token model has not learned these facts, and tuning does not add them. The quick model answers "What is the capital of France?" with "The city of France is a country in the United States."
+- **The "says it" score flatters long answers.** The general model's 2.5% includes answers like the one above, where the right number turns up inside a ramble. An answer that never stops gets more chances to name a choice. Read that column beside the stop rate, not alone.
+- This says the mix does what it was built to do to the shape of an answer. Whether right answers follow needs a model that knows more, which is what the 500M runs are for. The quick run also saw 2.2M tokens against the general run's 5.5M in the same number of steps, since its rows are short.
+
 ## Chat
 
 ```bash
