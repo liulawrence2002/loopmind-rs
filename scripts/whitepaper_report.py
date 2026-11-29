@@ -406,7 +406,9 @@ def main() -> None:
             out.append(f"| {step * 32768 / 1e6:.0f}M | " + " | ".join(cells) + " |")
         out.append("")
 
-    pairs = [("LoopMind, loop mean 4", "wp-loop4", "wp-loop4-s7"), ("No recurrence", "wp-noloop", "wp-noloop-s7")]
+    pairs = [("No recurrence, as designed", "wp-noloop", "wp-noloop-s7"),
+             ("Chosen looped model", picked.get("LONG_STAGE", ""), "wp-long-s7"),
+             ("Its no-loop twin", "wp-long-noloop", "wp-long-noloop-s7")]
     seed_rows = []
     for label, first, second in pairs:
         a, b = held_out(first), held_out(second)
