@@ -41,6 +41,13 @@ jobs:
       - name: Parameter census
         run: cargo run -p loopmind -- params
 
+      # Standard library only: the rules that pick the long-run model, and the rules that
+      # build short question-and-answer pairs and keep them clear of the benchmark.
+      - name: Script tests
+        run: |
+          python3 scripts/test_whitepaper_select.py
+          python3 python/test_quick_pairs.py
+
   parity:
     name: pytorch parity
     runs-on: ubuntu-latest
