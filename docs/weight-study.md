@@ -294,6 +294,22 @@ The same picture as the no-loop model at the same step size: coda edits track th
 
 Every conclusion from the no-loop model's equal-force run repeats on the looped model: the full gradient is as gentle as the coda-only edit or gentler, the coda-only edit is the predictable one, a random subset does more damage, and the routers respond worst to a gradient. The full gradient is less predictable here than without the loop (within about 25% instead of 10%), which fits a model that makes four times as many routing decisions.
 
+**The state-normalized model.** The equal-step run (0.1% per round) on the looped model with a normalized state, which trains to a better loss:
+
+| Weights edited | Edited items right | Unseen items | Rise in held-out loss | Routing decisions changed | Measured ÷ predicted gain |
+| --- | ---: | ---: | ---: | ---: | --- |
+| *Unedited* | 50.3% | 60.6% | – | – | – |
+| All weights | 100% | 72.3% | 0.025 | 19.9% | 0.18 to 0.79 |
+| Top 1% by gradient | 99.4% | 73.5% | 0.029 | 22.5% | 0.36 to 0.77 |
+| A random 1% | 75.8% | 63.9% | 0.006 | 10.3% | 0.88 to 1.13 |
+| Coda only | 98.2% | 63.9% | 0.035 | 0.0% | 0.97 to 1.01 |
+| Routers only | 72.1% | 59.4% | 0.007 | 30.2% | 0.85 to 2.03 |
+
+- The pattern is the one both earlier models showed: the coda does what the gradient predicts, and edits that reach the routers get between a fifth and four fifths of it.
+- **The coda does more here.** The same step fixes 98% of the edited items through the coda alone, against 87% in the looped model without the norm, and costs more loss (0.035 against 0.006). That fits the attribution result that this model's coda carries more of the answer.
+- Coda edits still generalize least: unseen items rise 3 points, against 12 to 13 for edits across all weights. With about 155 unseen items that gap is suggestive, not established; it did appear in the other looped model too (61% against 70 to 74%).
+- This run has the equal-step flaw of the second run, so its loss column does not rank the methods. The equal-force version has not been run on this model.
+
 **Where this leaves the comparison.**
 
 1. **Predictability is about routing.** Edits that cannot change a routing decision do exactly what the gradient says. This held in every run on both models.
