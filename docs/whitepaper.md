@@ -15,7 +15,7 @@ The comparison runs train on 50M tokens; the main runs train on 500M. Models are
 
 Results so far, at 50M tokens and one training run per model unless noted:
 - **As first designed, looping loses.** The looped model reaches a held-out loss of 4.200; the same parameters run once reach 4.138.
-- **One change turns that around.** Normalizing the state after the input is added back, at a cost of 256 parameters, gives 4.089. That is 0.049 better than the no-recurrence model, where two seeds of that model differ by 0.003. The no-recurrence model here does not have the norm; the run that gives it the norm is **[pending]**, and the claim is not safe until it is in.
+- **One change turns that around.** Normalizing the state after the input is added back, at a cost of 256 parameters, gives 4.089. That is 0.049 better than the same layers run once, where two seeds of that model differ by 0.003. The gain belongs to the loop: run once, the normalized model scores 4.179, worse than without the norm.
 - **Distinct layers still win at equal compute.** An unshared model with the same compute and three times the parameters reaches 3.991.
 - **Looping more than in training does not help.** Loss is lowest at the training mean and rises slowly past it; with the normalized state it is 0.073 above its best at eight times the training mean.
 - **Two further changes did not help the normalized model.** A fixed loop count made it worse (4.205), and eight active experts instead of two made no difference (4.090).
@@ -234,6 +234,20 @@ With the same parameters and the same tokens, the model without recurrence is 0.
 
 On BLiMP the two are level: 56.0% without recurrence, 55.9% for LoopMind at `r = 4`. On the other benchmarks both are at chance.
 
+**With the state normalized, the order reverses.** The ablations of [Section 5.4](#54-recipe-ablations) found one change that matters, and the same comparison with it reads:
+
+| Model | Held-out loss | Training tokens/s |
+| --- | ---: | ---: |
+| Looped, state normalized, best `r` (4) | **4.089** | 11,300 |
+| Looped, state normalized, `r = 1` | 4.217 | |
+| The same model trained to run once | 4.179 | **31,900** |
+| No recurrence, no norm (from above) | 4.138 | 25,800 |
+
+- The looped model is 0.090 better than its exact twin, and 0.049 better than the best model here that runs once.
+- Run once, it is worse than its twin (4.217 against 4.179), as before: a model trained to loop gives up some single-pass quality.
+- It still costs 2.3 to 2.8 times the training time per token. At equal training time the single-pass models see more than twice the tokens, and this comparison does not credit them for that.
+- One run of each. Two seeds of the no-recurrence model differ by 0.003; the looped model's own seed spread is in [Section 5.7](#57-seed-spread).
+
 ### 5.3 Shared and unshared depth at equal compute
 
 At 50M tokens, on the full validation split. Each model does 10 layer passes per token.
@@ -271,7 +285,7 @@ Held-out loss at 50M tokens on the full validation split.
 - **A fixed loop count buys accuracy at that count and loses the dial.** It is 0.035 better at `r = 4` and far worse everywhere else (4.869 at `r = 1`).
 - **Backpropagating through every pass changed nothing** at a mean of 4 loops. Truncation to the last 4 passes is not what held the model back.
 - **Fewer loops in training gave about the same best loss** (4.188 at `r = 2`), at a little over half the training time, and a model that degrades faster when looped more.
-- These are single seeds of each looped variant. Two seeds of the no-recurrence model differ by 0.003 ([Section 5.7](#57-seed-spread)), so the 0.049 lead of the normalized looped model over it is well outside that spread. The no-recurrence model in this table has no state norm, though. The fair comparison gives it one, and that run is in round two below.
+- These are single seeds of each looped variant. Two seeds of the no-recurrence model differ by 0.003 ([Section 5.7](#57-seed-spread)), so the 0.049 lead of the normalized looped model over it is well outside that spread. The no-recurrence model in this table has no state norm. Given one, it scores 4.179 (round two, below), so the looped model leads its exact twin by 0.090.
 
 Under rule 3, round two started with both a fixed loop count of 4 and state normalization in every variant. Those two had been trained apart, never together. Round two tested the combination and it failed, as the next table shows.
 
@@ -281,12 +295,14 @@ Under rule 3, round two started with both a fixed loop count of 4 and state norm
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | State normalization alone (variable loops) | 4.217 | 4.129 | **4.089** | 4.108 | 4.148 | 57.0% | |
 | Fixed loops alone | 4.869 | 4.329 | **4.165** | 4.253 | 4.423 | 57.4% | |
+| State normalization, run once (no loop) | **4.179** | | | | | 56.5% | 32.0% |
 | Control: fixed loops and state normalization | 4.563 | 4.331 | **4.205** | 4.305 | 4.494 | 55.6% | 32.8% |
 | Top-8, fixed loops, state normalization | 4.491 | 4.264 | **4.141** | 4.245 | 4.478 | 58.3% | 35.0% |
 | Top-8, state normalization (variable loops) | 4.208 | 4.129 | **4.090** | 4.104 | 4.144 | 58.9% | 33.0% |
 | Soft routing, state normalization (variable loops) | 4.251 | 4.175 | **4.139** | 4.151 | 4.191 | 57.1% | 32.8% |
 | Plain recipe, fixed 4 loops | 5.007 | 4.431 | **4.221** | 4.401 | 5.013 | 55.2% | 33.8% |
 
+- **The norm helps only with the loop.** The state-normalized model run once reaches 4.179. That is 0.041 worse than the no-recurrence model without the norm (4.138) and 0.090 worse than the same model looped (4.089). It trailed the plain no-recurrence model at steps 1,000 and 1,500 too (4.333 against 4.299, 4.185 against 4.146). So the looped model's lead does not come from the 256 extra parameters or from normalizing as such. A likely reason, not measured here: on one pass the norm rescales a state that needed no rescaling, while over several passes it keeps the state from growing as the input is added back each time.
 - **The two ablations that each helped do not combine.** Alone, a fixed loop count improved the best loss by 0.035 and state normalization by 0.111. Together they reach 4.205, no better than the original design (4.200) and 0.116 worse than state normalization alone. The control trailed state normalization alone at step 1,000 (4.378 against 4.292) and at step 1,500 (4.211 against 4.111), so this is not a late accident. These are single runs; the gap is about 40 times the seed gap of the no-recurrence model.
 - **We do not know why.** One reading: a variable loop count makes every pass produce a state the coda can read, and normalization makes those states comparable in scale, so the two work together; a fixed count removes the first half. The loop curves fit that reading. With a variable loop count, loss at `r = 1` is 0.12 to 0.13 above the best, normalized or not; with a fixed count it is 0.358 above with normalization and 0.704 without. Nothing here tests it.
 - **Fixed loops are dropped.** Rule 3 kept them because they let several sequences share a forward pass. Measured, two sequences per pass trained at 9,690 tokens per second against 11,326 for one, and four did not fit in memory. With no speed to gain and 0.116 lost beside state normalization, the remaining variants train with a variable loop count ([Section 4.6](#46-decision-rules)).
