@@ -156,7 +156,21 @@ pub fn margins(
     loops: usize,
     pad: u16,
 ) -> Result<Vec<f32>, TrainError> {
-    let mut out = Vec::with_capacity(contrasts.len());
+    Ok(answer_scores(engine, contrasts, loops, pad)?.0)
+}
+
+/// Every contrast's margin, and the log-probability of its correct answer alone.
+///
+/// A margin can widen while the correct answer becomes less likely, if the wrong answer
+/// falls faster. Reporting both shows which happened.
+pub fn answer_scores(
+    engine: &PretrainEngine,
+    contrasts: &[Contrast],
+    loops: usize,
+    pad: u16,
+) -> Result<(Vec<f32>, Vec<f32>), TrainError> {
+    let mut margins = Vec::with_capacity(contrasts.len());
+    let mut correct = Vec::with_capacity(contrasts.len());
     for chunk in contrasts.chunks(64) {
         let rows: Vec<SftRow> = chunk
             .iter()
@@ -164,9 +178,12 @@ pub fn margins(
             .collect();
         let batch = SftBatch::from_rows(&rows, pad, PAD_MULTIPLE);
         let scored = engine.score_rows(&batch, loops)?;
-        out.extend(scored.chunks(2).map(|pair| pair[0].0 - pair[1].0));
+        for pair in scored.chunks(2) {
+            margins.push(pair[0].0 - pair[1].0);
+            correct.push(pair[0].0);
+        }
     }
-    Ok(out)
+    Ok((margins, correct))
 }
 
 /// Each contrast's routing fingerprint: per core layer, the share of routing slots each
@@ -1682,6 +1699,13 @@ pub struct TuneRound {
     /// gradient direction for the same scope.
     #[serde(default)]
     pub gradient_cosine: Option<f64>,
+    /// Mean log-probability of the correct answer alone, on the tuned and on the held-out
+    /// items. If accuracy rises while these fall, the edit is suppressing the wrong
+    /// answer, not strengthening the right one.
+    #[serde(default)]
+    pub tuned_logprob: f64,
+    #[serde(default)]
+    pub held_out_logprob: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1854,7 +1878,7 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
                    gains: (f64, f64),
                    gradient_cosine: Option<f64>|
      -> Result<TuneRound, TrainError> {
-        let all = margins(engine, &contrasts, loops, pad)?;
+        let (all, correct) = answer_scores(engine, &contrasts, loops, pad)?;
         let (changed, relative_change) = edit_size(&weights, current);
         let moved = routing_change(
             &base_routes,
@@ -1874,6 +1898,8 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
             predicted_gain: gains.0,
             measured_gain: gains.1,
             gradient_cosine,
+            tuned_logprob: mean(&subset(&correct, &tuned)),
+            held_out_logprob: mean(&subset(&correct, &held_out)),
         })
     };
     let base = measure(&engine, 0, &weights, (0.0, 0.0), None)?;
@@ -2042,11 +2068,14 @@ pub fn tune_markdown(report: &TuneReport) -> String {
             100.0 * run.drift.same_token_noise
         ));
     }
-    out.push_str("\nThe last three columns compare sampled generation with the unedited model under the same random draws: the shift in the next-token distribution, and how often the usual sampler (CDF) and Gumbel-noise sampling pick the same token.\n\n## Round by round\n\nGain is the change in the tuned items' mean margin in that round: what the gradient predicted, then what happened.\n\n| Weights edited | Round | Tuned | Held-out | Other groups | Held-out loss | Routing decisions changed | Predicted gain | Measured gain | Cosine with gradient |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+    out.push_str(&format!(
+        "\nThe last three columns compare sampled generation with the unedited model under the same random draws: the shift in the next-token distribution, and how often the usual sampler (CDF) and Gumbel-noise sampling pick the same token.\n\n## Round by round\n\nGain is the change in the tuned items' mean margin in that round: what the gradient predicted, then what happened. The last two columns are the mean log-probability of the correct answer alone; before any edit they were {:.2} (tuned) and {:.2} (held-out).\n\n| Weights edited | Round | Tuned | Held-out | Other groups | Held-out loss | Routing decisions changed | Predicted gain | Measured gain | Cosine with gradient | Correct answer's log-prob, tuned | held-out |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        report.base.tuned_logprob, report.base.held_out_logprob
+    ));
     for run in &report.runs {
         for round in &run.rounds {
             out.push_str(&format!(
-                "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:+.3} | {:+.3} | {} |\n",
+                "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | {:+.3} | {:+.3} | {} | {:.2} | {:.2} |\n",
                 run.label,
                 round.round,
                 100.0 * round.tuned,
@@ -2058,7 +2087,9 @@ pub fn tune_markdown(report: &TuneReport) -> String {
                 round.measured_gain,
                 round
                     .gradient_cosine
-                    .map_or("–".to_string(), |cosine| format!("{cosine:+.3}"))
+                    .map_or("–".to_string(), |cosine| format!("{cosine:+.3}")),
+                round.tuned_logprob,
+                round.held_out_logprob
             ));
         }
     }

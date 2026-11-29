@@ -13,9 +13,9 @@ use std::thread::JoinHandle;
 use loopmind_data::{SftBatch, SftRow};
 use loopmind_model::{NamedTensor, PretrainEngine};
 use loopmind_train::study::{
-    accuracy, dot, edit_size, is_matrix, load, logistic_fitness, margin_gradient, margins, mean,
-    routes, routing_change, split_targets, Contrast, EditScope, Loaded, Probe, SamplingDrift,
-    TuneRound, PAD_MULTIPLE,
+    accuracy, answer_scores, dot, edit_size, is_matrix, load, logistic_fitness, margin_gradient,
+    margins, mean, routes, routing_change, split_targets, Contrast, EditScope, Loaded, Probe,
+    SamplingDrift, TuneRound, PAD_MULTIPLE,
 };
 use loopmind_train::{load_inference, PerturbOptions, TrainError};
 
@@ -360,9 +360,17 @@ impl Workbench {
 
     /// Everything a round is judged by, at the current weights.
     pub fn measure(&self, round: usize, gains: (f64, f64)) -> Result<TuneRound, TrainError> {
-        let all = margins(&self.engine, &self.contrasts, self.loops, self.pad)?;
+        let (all, correct) = answer_scores(&self.engine, &self.contrasts, self.loops, self.pad)?;
         let subset =
             |indices: &[usize]| -> Vec<f32> { indices.iter().map(|index| all[*index]).collect() };
+        let correct_mean = |indices: &[usize]| -> f64 {
+            mean(
+                &indices
+                    .iter()
+                    .map(|index| correct[*index])
+                    .collect::<Vec<f32>>(),
+            )
+        };
         let (changed, relative_change) = edit_size(&self.base, &self.current);
         let moved = routing_change(
             &self.base_routes,
@@ -382,6 +390,8 @@ impl Workbench {
             predicted_gain: gains.0,
             measured_gain: gains.1,
             gradient_cosine: None,
+            tuned_logprob: correct_mean(&self.tuned),
+            held_out_logprob: correct_mean(&self.held_out),
         })
     }
 
