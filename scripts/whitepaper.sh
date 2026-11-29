@@ -405,12 +405,25 @@ fi
 # shellcheck disable=SC1091
 source "$WP/choices.env"
 
-# The variants, then the no-loop twin of the eight-expert one.
-while read -r stage settings; do
+# The variants, then the no-loop twin of the eight-expert one. The list depends on results
+# as they land (the control, then the width retest), so it is read again after every run;
+# `tried` keeps a failed variant from being picked twice.
+tried=" "
+while :; do
+  next=""
+  while read -r stage settings; do
+    case "$tried" in *" $stage "*) continue ;; esac
+    next="$stage $settings"
+    break
+  done < <("$PY" scripts/whitepaper_select.py variants)
+  [ -n "$next" ] || break
+  stage=${next%% *}
+  settings=${next#* }
+  tried="$tried$stage "
   # shellcheck disable=SC2086
   "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-$stage.toml" $settings
   variant "$stage" "$WP/configs/model-$stage.toml" "1,2,4,8,16"
-done < <("$PY" scripts/whitepaper_select.py variants)
+done
 # shellcheck disable=SC2046,SC2086
 "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-wp-r2-w8-noloop.toml" \
   $("$PY" scripts/whitepaper_select.py twin $R2_BASE experts_per_token=8)
