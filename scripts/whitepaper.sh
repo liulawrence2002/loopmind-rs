@@ -292,11 +292,14 @@ has_fixed_loops() {
   grep -q '^fixed_loops = true' "$1" || grep -q '^loop_count_max = 1$' "$1"
 }
 
-# variant STAGE MODEL LOOPS: train a 50M variant, score its held-out loss, and run the two
-# benchmarks that move at this scale. A failure skips the variant.
+# variant STAGE MODEL LOOPS [SEED]: train a 50M variant, score its held-out loss, and run
+# the two benchmarks that move at this scale. A failure skips the variant.
 variant() {
   local stage=$1 model=$2 loops=$3 config=$WP/configs/pretrain-50m-$1.toml
   make_pretrain configs/whitepaper/pretrain-50m-loop4.toml "$config" "$model" "runs/$stage"
+  if [ -n "${4:-}" ]; then
+    sed -i "s|^seed = .*|seed = $4|" "$config"
+  fi
   if [ "${R2_BATCH:-1}" != 1 ] && has_fixed_loops "$model"; then
     sed -i "s|^micro_batch = .*|micro_batch = $R2_BATCH|" "$config"
   fi
@@ -423,6 +426,7 @@ source "$WP/choices.env"
 if ! grep -q '^LONG_MODEL=' "$WP/choices.env"; then
   # shellcheck disable=SC2086
   "$PY" scripts/whitepaper_variant.py configs/default.toml "$WP/configs/model-long.toml" $R2_SETTINGS
+  long_stage=$R2_TRAINED
   if [ -z "$R2_TRAINED" ]; then
     # The chosen combination was never trained as a whole: one more 50M run.
     variant wp-r2-combo "$WP/configs/model-long.toml" "1,2,4,8,16"
@@ -440,8 +444,10 @@ print(stage, losses[stage])')
     single_stage=${best_single%% *}
     if "$PY" -c "import sys; sys.exit(0 if float('$combo') <= float('${best_single##* }') + 0.01 else 1)"; then
       log "combination kept: $combo against best single $best_single"
+      long_stage=wp-r2-combo
     else
       log "combination dropped: $combo against best single $best_single; using $single_stage"
+      long_stage=$single_stage
       case "$single_stage" in
         wp-loop4) cp configs/default.toml "$WP/configs/model-long.toml" ;;
         wp-loop8) cp configs/whitepaper/model-loop8.toml "$WP/configs/model-long.toml" ;;
@@ -453,7 +459,8 @@ print(stage, losses[stage])')
   # The no-loop twin: the same model run once.
   "$PY" scripts/whitepaper_variant.py "$WP/configs/model-long.toml" "$WP/configs/model-long-noloop.toml" \
     loop_count_mean=1.0 loop_count_max=1 bptt_passes=1 fixed_loops=false
-  printf 'LONG_MODEL=%s\nLONG_TWIN=%s\n' "$WP/configs/model-long.toml" "$WP/configs/model-long-noloop.toml" >> "$WP/choices.env"
+  printf 'LONG_MODEL=%s\nLONG_TWIN=%s\nLONG_STAGE=%s\n' "$WP/configs/model-long.toml" \
+    "$WP/configs/model-long-noloop.toml" "$long_stage" >> "$WP/choices.env"
   log "long runs: $(grep -v '^#' "$WP/configs/model-long.toml" | grep -v '^$' | tr '\n' ' ')"
 fi
 # shellcheck disable=SC1091
@@ -507,17 +514,11 @@ bench wp-sft-noloop runs/wp-sft-noloop 1
 bench quick-wp-sft-noloop runs/wp-sft-noloop 1 --bench-dir "$QUICK"
 report
 
-# 7. A second seed for the main 50M pair, to measure run-to-run spread.
-with_lr configs/whitepaper/pretrain-50m-loop4.toml "$WP/configs/pretrain-50m-loop4-s7.toml"
-with_lr configs/whitepaper/pretrain-50m-noloop.toml "$WP/configs/pretrain-50m-noloop-s7.toml"
-sed -i -e 's|^seed = .*|seed = 7|' -e 's|^run_dir = .*|run_dir = "runs/wp-loop4-s7"|' "$WP/configs/pretrain-50m-loop4-s7.toml"
-sed -i -e 's|^seed = .*|seed = 7|' -e 's|^run_dir = .*|run_dir = "runs/wp-noloop-s7"|' "$WP/configs/pretrain-50m-noloop-s7.toml"
-train wp-loop4-s7 pretrain "$WP/configs/pretrain-50m-loop4-s7.toml" runs/wp-loop4-s7
-valloss wp-loop4-s7 runs/wp-loop4-s7 "$DEEP" "$MIX50"
-bench wp-loop4-s7 runs/wp-loop4-s7 1,4,8
-train wp-noloop-s7 pretrain "$WP/configs/pretrain-50m-noloop-s7.toml" runs/wp-noloop-s7
-valloss wp-noloop-s7 runs/wp-noloop-s7 1 "$MIX50"
-bench wp-noloop-s7 runs/wp-noloop-s7 1
+# 7. Run-to-run spread of the chosen pair at 50M tokens: a second seed of the looped
+# model, and both seeds of its no-loop twin. $LONG_STAGE is the looped model at seed 42.
+variant wp-long-s7 "$LONG_MODEL" "1,2,4,8,16" 7
+variant wp-long-noloop "$LONG_TWIN" 1
+variant wp-long-noloop-s7 "$LONG_TWIN" 1 7
 report
 
 # 8. The recipe ablations, if they did not run before the 500M runs.
