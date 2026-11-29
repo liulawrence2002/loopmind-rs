@@ -281,7 +281,18 @@ The second run's settings (equal step size, 0.1%) on the looped model at 4 loops
 | Coda only | 87.3% | 61.3% | 0.006 | 0.0% | 1.01 in every round |
 | Routers only | 77.6% | 58.7% | 0.009 | 24.6% | 0.89 to 2.37 |
 
-The same picture as the no-loop model at the same step size: coda edits track the prediction exactly, edits across all weights get a third to three-quarters of it. The coda alone is too small to fix everything in six rounds (87%). This run has the equal-step flaw too; the equal-force version for the looped model is running.
+The same picture as the no-loop model at the same step size: coda edits track the prediction exactly, edits across all weights get a third to three-quarters of it. The coda alone is too small to fix everything in six rounds (87%). This run has the equal-step flaw too. The equal-force version:
+
+| Weights edited | Edited items right | Unseen items | Rise in held-out loss | Size of the weight change | Routing decisions changed | Measured ÷ predicted gain |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| *Unedited* | 52.1% | 56.8% | – | – | – | – |
+| All weights | 99.4% | 65.8% | 0.011 | 0.12% | 17.3% | 0.76 to 1.23 |
+| Top 1% by gradient | 98.2% | 67.7% | 0.015 | 0.15% | 18.9% | 0.78 to 1.22 |
+| A random 1% | 97.6% | 67.1% | 0.027 | 1.21% | 18.2% | 0.60 to 1.14 |
+| Coda only | 99.4% | 65.2% | 0.015 | 0.99% | 0.0% | 1.01 to 1.04 |
+| Routers only | 79.4% | 58.1% | 0.031 | 0.76% | 31.9% | 0.18 to 1.18 |
+
+Every conclusion from the no-loop model's equal-force run repeats on the looped model: the full gradient is as gentle as the coda-only edit or gentler, the coda-only edit is the predictable one, a random subset does more damage, and the routers respond worst to a gradient. The full gradient is less predictable here than without the loop (within about 25% instead of 10%), which fits a model that makes four times as many routing decisions.
 
 **Where this leaves the comparison.**
 
@@ -311,6 +322,8 @@ The same attribution and perturbation runs on `runs/wp-loop4`, LoopMind at 4 loo
 - In the model without a loop, the last core layer's experts sit after the final routing decision and can be edited safely. With a loop they feed the next pass's routers, and a 1% change reroutes every item.
 - **In the looped model, only the coda is safe to edit by gradient.** That is 8% of the weights.
 - Across parts, the gradient's prediction of a 10% shrink correlates 0.74 with the measured effect without the loop and 0.21 with it.
+
+**State normalization does not cure it.** The looped model with a normalized state ([whitepaper.md, Section 5.4](whitepaper.md#54-recipe-ablations)) trains to a much better loss, so it was put through the same attribution. A 1% change to any part before the coda still reroutes 90 to 100% of items. What changed is the size of the surprise: when routing flips, the gap between predicted and measured change is about a quarter smaller in every part (0.22 against 0.29 for the prelude's feed-forward, 0.10 against 0.13 for the last core layer's experts). The coda also carries more of the answer, 13% of importance against 7.5%. So normalization makes routing flips somewhat less costly without making them rarer.
 
 This may bear on the main comparison in the [whitepaper](whitepaper.md), where the looped model trains to a worse loss than the same model run once. Training is also a sequence of small gradient-guided edits. If each one reroutes tokens in ways the gradient cannot see, and a loop multiplies the routing decisions, the looped model is training on a rougher surface. That is a hypothesis this study suggests, not something it has shown.
 
