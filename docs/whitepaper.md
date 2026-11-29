@@ -322,11 +322,15 @@ Held-out loss at 50M tokens, on the full validation split:
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Loop mean 4 | 4.321 | 4.219 | **4.200** | 4.235 | 4.300 | 4.375 |
 | Loop mean 8 | 4.568 | 4.359 | 4.272 | **4.257** | 4.287 | 4.337 |
+| Loop mean 2 | 4.221 | **4.188** | 4.216 | 4.290 | 4.392 | 4.498 |
+| Loop mean 4, state normalized | 4.217 | 4.129 | **4.089** | 4.108 | 4.148 | 4.162 |
 
 - **The best loop count follows the training mean.** Each model is best at the mean it trained with, 4 and 8.
 - **Past its mean, each model degrades slowly and stays stable.** The mean-8 model at `r = 32` is 0.08 worse than at its best.
 - **Training deeper did not help at this budget.** The mean-8 model's best loss is 0.057 worse than the mean-4 model's, and it is much worse at few loops (0.25 at `r = 1`). It also trained slower, at 8,100 tokens/s against 11,700, though part of that gap is other jobs sharing the CPU during its run. Under rule 2, mean 4 stays for the 500M run.
-- **Neither model gains from loops beyond what it trained with.** At 50M tokens, the loop count is not a dial that buys accuracy at inference.
+- **The same holds at a mean of 2 and with the state normalized.** Four models, four training means, and each is best at its own.
+- **Normalizing the state makes extra loops nearly free, not useful.** At eight times its training mean the normalized model is 0.073 above its best, against 0.175 for the same model without the norm. Its loss at `r = 8` is within 0.02 of its best. That is a model that tolerates more loops, not one that improves with them.
+- **No model gains from loops beyond what it trained with.** At 50M tokens, the loop count is not a dial that buys accuracy at inference.
 
 ### 5.6 500M tokens
 
