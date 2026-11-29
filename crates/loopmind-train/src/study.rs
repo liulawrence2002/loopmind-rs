@@ -1465,6 +1465,10 @@ pub struct TuneOptions {
     pub rounds: usize,
     /// Each round changes the weights by this fraction of the weight matrices' norm.
     pub step: f64,
+    /// When above 0, each round instead takes the step the gradient predicts will raise
+    /// the tuned items' mean margin by this much, so every scope pushes equally hard.
+    /// `step` then caps the change per round.
+    pub target_gain: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1509,6 +1513,8 @@ pub struct TuneReport {
     pub held_out_items: usize,
     pub other_items: usize,
     pub step: f64,
+    #[serde(default)]
+    pub target_gain: f64,
     pub base: TuneRound,
     pub runs: Vec<TuneRun>,
     pub seconds: f64,
@@ -1674,10 +1680,16 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
             if norm <= 0.0 || !norm.is_finite() {
                 break;
             }
-            let scale = (options.step * matrix_norm / norm) as f32;
-            // What the gradient of the plain mean margin says this step will gain.
+            // What the gradient of the plain mean margin says a step along `direction` gains.
             let (plain, _) = margin_gradient(&engine, &tuned_items, &|_| 1.0, loops, pad)?;
-            let predicted = dot(&plain, &direction) * f64::from(scale);
+            let slope = dot(&plain, &direction);
+            let largest = options.step * matrix_norm / norm;
+            let scale = if options.target_gain > 0.0 && slope > 0.0 {
+                (options.target_gain / slope).min(largest)
+            } else {
+                largest
+            } as f32;
+            let predicted = slope * f64::from(scale);
             for (tensor, step) in current.iter_mut().zip(&direction) {
                 for (value, delta) in tensor.values.iter_mut().zip(&step.values) {
                     *value += scale * delta;
@@ -1718,6 +1730,7 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
         held_out_items: held_out.len(),
         other_items: other.len(),
         step: options.step,
+        target_gain: options.target_gain,
         base,
         runs,
         seconds: started.elapsed().as_secs_f64(),
@@ -1726,14 +1739,25 @@ pub fn tune(options: &TuneOptions) -> Result<TuneReport, TrainError> {
 
 pub fn tune_markdown(report: &TuneReport) -> String {
     let mut out = format!(
-        "# Targeted weight edits of {}\n\nGoal: fix wrong answers in the groups matching {:?}, at r = {}. {} items drive the edits, {} unseen items of the same groups are held out, and {} items of other groups show side effects. Each round changes the weights by {:.2}% of their norm.\n\nUnedited: tuned {:.1}%, held-out {:.1}%, other groups {:.1}%, held-out loss {:.3}.\n\n## After the last round\n\n| Weights edited | Tuned | Held-out | Other groups | Held-out loss | Weights changed | Size of change | Routing decisions changed | Distribution shift | Same token, CDF | Same token, noise |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "# Targeted weight edits of {}\n\nGoal: fix wrong answers in the groups matching {:?}, at r = {}. {} items drive the edits, {} unseen items of the same groups are held out, and {} items of other groups show side effects. {}\n\nUnedited: tuned {:.1}%, held-out {:.1}%, other groups {:.1}%, held-out loss {:.3}.\n\n## After the last round\n\n| Weights edited | Tuned | Held-out | Other groups | Held-out loss | Weights changed | Size of change | Routing decisions changed | Distribution shift | Same token, CDF | Same token, noise |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
         report.checkpoint,
         report.targets,
         report.loops,
         report.tuned_items,
         report.held_out_items,
         report.other_items,
-        100.0 * report.step,
+        if report.target_gain > 0.0 {
+            format!(
+                "Each round takes the step predicted to raise the edited items' mean margin by {:.2}, at most {:.2}% of the weights' norm.",
+                report.target_gain,
+                100.0 * report.step
+            )
+        } else {
+            format!(
+                "Each round changes the weights by {:.2}% of their norm.",
+                100.0 * report.step
+            )
+        },
         100.0 * report.base.tuned,
         100.0 * report.base.held_out,
         100.0 * report.base.other,
