@@ -430,6 +430,7 @@ pub(crate) mod tests {
             seed: 3,
             epochs: 10,
             max_steps: 2,
+            total_steps: 0,
             device: "cpu".into(),
             precision: "f32".into(),
             peak_tflops: 1.0,

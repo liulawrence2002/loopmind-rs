@@ -16,6 +16,12 @@ pub struct PretrainConfig {
     pub seed: u64,
     pub epochs: u64,
     pub max_steps: u64,
+    /// Train this many steps, with the learning-rate schedule spanning them, instead of
+    /// `epochs` whole epochs. 0 keeps whole epochs. Sequences come from the same seeded
+    /// shuffle, so a short run sees a random sample of the train split. `epochs` still
+    /// caps the run, so it must cover `total_steps`. As in SFT.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub total_steps: u64,
     pub device: String,
     /// `f32` (default) or `auto`, which lets CUDA pick bf16 or f16 weights.
     #[serde(default = "default_precision")]
@@ -27,6 +33,10 @@ pub struct PretrainConfig {
     pub checkpoint: CheckpointConfig,
     #[serde(default)]
     pub val_loops: Vec<usize>,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

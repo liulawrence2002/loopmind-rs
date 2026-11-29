@@ -91,7 +91,23 @@ pub fn pretrain(
     }
     let accum = (config.batch.tokens_per_step / span) as usize;
     let steps_per_epoch = loader.len().div_ceil(micro * accum as u64).max(1);
-    let schedule_steps = steps_per_epoch.saturating_mul(config.epochs).max(1);
+    let epoch_steps = steps_per_epoch.saturating_mul(config.epochs).max(1);
+    if config.total_steps > epoch_steps {
+        return Err(TrainError::new(format!(
+            "total_steps {} is more than {} epochs of {steps_per_epoch} steps",
+            config.total_steps, config.epochs
+        )));
+    }
+    let schedule_steps = if config.total_steps > 0 {
+        config.total_steps
+    } else {
+        epoch_steps
+    };
+    let stop_at = if config.total_steps > 0 {
+        config.total_steps
+    } else {
+        u64::MAX
+    };
     fs::create_dir_all(&config.run_dir)?;
     let settings = optim_settings(&config.optim);
     let (mut engine, mut cursor, mut step, mut tokens_seen, schedule_steps) = if overrides.resume {
@@ -126,7 +142,7 @@ pub fn pretrain(
         config.batch.micro_batch
     );
     let mut last_loss = 0.0f32;
-    while cursor.epoch < config.epochs && (max_steps == 0 || step < max_steps) {
+    while cursor.epoch < config.epochs && (max_steps == 0 || step < max_steps) && step < stop_at {
         let started = Instant::now();
         let mut losses = Vec::with_capacity(accum);
         let mut auxes = Vec::with_capacity(accum);
@@ -589,6 +605,7 @@ mod tests {
             seed: 7,
             epochs: 30,
             max_steps: 40,
+            total_steps: 0,
             device: "cpu".into(),
             precision: "f32".into(),
             peak_tflops: 1.0,
@@ -625,6 +642,42 @@ mod tests {
                 row["loss"].as_f64().unwrap() as f32
             })
             .collect()
+    }
+
+    #[test]
+    fn total_steps_sets_the_schedule_and_the_stop() {
+        let root = std::env::temp_dir().join(format!("loopmind-total-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut config = fixture(&root);
+        config.max_steps = 0;
+        config.total_steps = 12;
+        config.log.val_every = 0;
+        let overrides = RunOverrides {
+            resume: false,
+            max_steps: None,
+            device: None,
+        };
+        let summary = pretrain(&config, &overrides).unwrap();
+        assert_eq!(summary.steps, 12);
+        let rows: Vec<serde_json::Value> = fs::read_to_string(config.run_dir.join("metrics.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let last = rows.last().unwrap()["lr"].as_f64().unwrap();
+        // The last step sits at the cosine floor of a 12-step schedule, not 12 steps into
+        // the 30 epochs the config would otherwise schedule.
+        let (peak, floor) = (config.optim.learning_rate, config.optim.min_learning_rate);
+        assert!((last - floor) / peak < 0.05, "{last} vs {floor}");
+        let latest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(config.run_dir.join("latest.json")).unwrap())
+                .unwrap();
+        assert_eq!(latest["schedule_steps"], 12);
+        // More steps than the epochs hold is refused.
+        let _ = fs::remove_dir_all(&config.run_dir);
+        config.total_steps = 10_000;
+        assert!(pretrain(&config, &overrides).is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
