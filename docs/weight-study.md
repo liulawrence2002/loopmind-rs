@@ -198,7 +198,38 @@ What the comparison shows:
 - **The two damaging methods are also the two unstable ones.** They went backwards in two rounds of six, and got well under half of the gain the gradient promised. The two gentle methods moved steadily and close to prediction.
 - **Edits after the last router changed no routing decision**, as designed, and were among the two least damaging.
 
-**A flaw in this comparison, and its fix.** The four methods took steps of the same *size*, but the same size is not the same *force*. A step along the full gradient was predicted to gain 7.6; a step of the same size confined to a random 1% of weights was predicted to gain 0.76. So "all weights" was effectively taking steps ten times as aggressive, and much of its instability and damage may be step size, not which weights were touched. The next run gives every method the same predicted gain per round, which is the fair comparison. A run with a third of the step size, and a split of items that does not follow file order, is already under way.
+**A flaw in this comparison.** The four methods took steps of the same *size*, but the same size is not the same *force*. A step along the full gradient was predicted to gain 7.6; a step of the same size confined to a random 1% of weights was predicted to gain 0.76. So "all weights" was effectively taking steps ten times as aggressive, and much of its instability may be step size, not which weights were touched.
+
+### Second run: a third of the step size
+
+Steps of 0.1% instead of 0.3%, and the items split between edited and held-out by a hash of their id, so the split no longer follows file order (165 edited, 155 held out).
+
+| Weights edited | Edited items right | Unseen items, same categories | Other categories | Rise in held-out loss | Routing decisions changed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| *Unedited* | 56.4% | 52.9% | 53.5% | – | – |
+| All weights | 100.0% | 61.3% | 54.6% | 0.042 | 20.4% |
+| The 1% with the largest gradient | 99.4% | 67.1% | 53.4% | 0.051 | 23.0% |
+| A random 1% | 81.8% | 60.0% | 53.6% | 0.007 | 8.2% |
+| Only weights after the last router | 100.0% | 65.2% | 53.8% | 0.018 | 0.0% |
+
+**Predicted against measured gain, round by round:**
+
+| Round | All weights | Top 1% by gradient | Random 1% | After the last router |
+| ---: | --- | --- | --- | --- |
+| 1 | +2.17 → +1.76 | +1.67 → +1.29 | +0.21 → +0.25 | +0.626 → +0.616 |
+| 2 | +1.63 → +0.78 | +1.30 → +0.82 | +0.21 → +0.21 | +0.600 → +0.592 |
+| 3 | +1.47 → +0.75 | +1.02 → +0.54 | +0.21 → +0.24 | +0.557 → +0.554 |
+| 4 | +1.90 → +1.27 | +1.25 → +0.63 | +0.21 → +0.18 | +0.548 → +0.553 |
+| 5 | +1.39 → +0.64 | +1.33 → +0.68 | +0.21 → +0.24 | +0.609 → +0.622 |
+| 6 | +0.97 → +0.14 | +1.56 → +0.44 | +0.20 → +0.15 | +0.655 → +0.669 |
+
+- **Edits after the last router do exactly what the gradient says.** Predicted and measured gains agree to within 2% in every round, and no routing decision changes. This is the routing result of Section 2 holding up over a multi-step edit.
+- **Edits to all weights get about half of what was promised**, and the shortfall grows as more routing decisions change (12% of them after round 1, 20% after round 6).
+- **After-router edits reach 100% on the edited items for less than half the damage**: held-out loss up 0.018, against 0.042 for all weights and 0.051 for the top-gradient 1%.
+- **The smaller step removed the oscillation.** No method went backwards. So the instability in the first run was partly step size, as suspected.
+- **Unseen items improve by 7 to 14 points** for every method. With 155 items the methods still cannot be ranked on this, and the round-to-round swings (61% to 72% and back for "all weights") show how noisy it is.
+
+**Where this leaves the comparison.** Confining edits to weights after the last router is the one choice here with a clear advantage: it is predictable, and it reaches the same result with less collateral damage. It still does not make an edit *generalize* better. A run with every method given the same predicted gain per round is queued.
 
 ## 6. The looped model
 
