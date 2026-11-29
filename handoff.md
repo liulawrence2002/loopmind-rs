@@ -76,7 +76,6 @@ For the self-pacing loop used so far, also paste:
 
 ## 4. Results to write up as they land
 
-
 - **Equal-time control (rule 6, docs/whitepaper.md Section 4.6).** The looped model counts as the better use of training time only if its loss (4.089) beats this run's by 0.03. Higher by 0.03 means the loop costs more time than it is worth; in between is a tie. Write it into Sections 5.2 and 6 either way.
 - **500M runs.** Sections 5.6 and 5.5, and the abstract.
 - **Fine-tuning.** Section 5.8. The headline is `said_and_stopped` on the easy questions in chat format, beside likelihood. The CPU rehearsal at 50M showed that the quick mix teaches short answers that stop, but not facts.
