@@ -7,6 +7,7 @@ Start with the first two. The rest are reference.
 | Document | What it is |
 | --- | --- |
 | [whitepaper.md](whitepaper.md) | The paper draft: what the model is, how it is tested, results as they arrive. |
+| [timeline/](timeline/README.md) | The project's history: what was done, when, why, and what came of it, in four chapters. |
 | [next-steps.md](next-steps.md) | What "not working" would mean, how to tell a flawed idea from a flawed recipe, and what to do in each case. |
 | [architecture.md](architecture.md) | Every design choice explained for a general reader, with diagrams. |
 
