@@ -261,6 +261,10 @@ enum Command {
         /// Each round's change, as a fraction of the weight matrices' norm.
         #[arg(long, default_value_t = 0.001)]
         step: f64,
+        /// Above 0: each round takes the step predicted to raise the edited items' mean
+        /// margin by this much, capped by --step, so every scope pushes equally hard.
+        #[arg(long, default_value_t = 0.0)]
+        target_gain: f64,
     },
     /// Held-out next-token loss of a checkpoint over a packed validation split, at each
     /// loop count.
@@ -823,6 +827,7 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             targets,
             rounds,
             step,
+            target_gain,
         } => {
             let out = study.out.clone();
             let report = loopmind_train::tune(&loopmind_train::TuneOptions {
@@ -838,6 +843,7 @@ fn dispatch(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 targets,
                 rounds,
                 step,
+                target_gain,
             })?;
             loopmind_train::write_study(&report, &loopmind_train::tune_markdown(&report), &out)?;
             println!(

@@ -1,6 +1,6 @@
 # Weight study: which weights carry an answer, and what changing them does
 
-*First iteration, 2026-11-28. Results so far are for one model; more runs are queued and this page will be updated.*
+*First iteration, 2026-11-28. Results so far are for one model. More runs are queued and this page will be updated.*
 
 This is groundwork for alignment tuning of small models: changing what a model does by changing its weights directly, on purpose, and knowing what else moved. Before that can be done responsibly, four things have to be measurable:
 
@@ -166,27 +166,39 @@ Two samplers were compared:
 
 ## 5. Editing the weights to fix wrong answers
 
-*In progress. The first run is still going; these are its first rounds.*
-
 **Goal.** Make the model prefer the grammatical sentence in the 16 BLiMP categories about agreement ("this sketch", not "this sketches"), and measure the cost.
 
-**Method.** 160 agreement items drive the edits, and 160 unseen items from the same categories are held out. The other 51 categories (1,020 items) show side effects. Each round computes the gradient that would most help the items the model gets wrong and steps the weights by a fixed 0.3% of their size. Four choices of *which* weights may change are compared at the same step size: all of them, the 1% with the largest gradient, a random 1%, and only weights after the last router.
+**Method.** 160 agreement items drive the edits, and 160 unseen items from the same categories are held out. The other 51 categories (1,020 items) show side effects. Each round computes the gradient that would most help the items the model gets wrong and steps the weights by a fixed 0.3% of their overall size. Four choices of *which* weights may change are compared, each starting from the unedited model and taking six steps of that same size.
 
-**First rounds, editing all weights:**
+**After six rounds:**
 
-| Round | Edited items right | Unseen items, same categories | Other categories | Held-out loss |
-| ---: | ---: | ---: | ---: | ---: |
-| 0 | 46.3% | 63.1% | 53.5% | 4.184 |
-| 1 | 86.3% | 63.1% | 52.4% | 4.267 |
-| 2 | 68.1% | 61.3% | 52.4% | 4.386 |
-| 3 | 97.5% | 71.3% | 53.4% | 4.290 |
-| 4 | 95.6% | 71.3% | 52.5% | 4.320 |
+| Weights edited | Edited items right | Unseen items, same categories | Other categories | Held-out loss | Sampling: same token (noise sampler) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| *Unedited* | 46.3% | 63.1% | 53.5% | 4.184 | 100% |
+| All weights | 99.4% | 76.2% | 54.5% | 4.382 | 69.1% |
+| The 1% with the largest gradient | 100.0% | 72.5% | 52.7% | 4.435 | 64.6% |
+| A random 1% | 100.0% | 71.2% | 53.9% | 4.216 | 86.7% |
+| Only weights after the last router | 100.0% | 68.8% | 53.8% | 4.232 | 84.0% |
 
-- **The edit memorizes before it generalizes.** One step takes the edited items from 46% to 86% and leaves unseen items of the same kind exactly where they were. Only by round 3 do the unseen items move, by 8 points.
-- **It is unstable.** Round 2 undid half of round 1. In every round the measured gain was well under half of what the gradient predicted, and twice it had the wrong sign. That is the routing problem of Section 2 again: every item was rerouted in every round.
-- **It costs general ability.** Held-out loss rose by 0.08 to 0.2, as much as dropping to 4-bit weights.
+**How well each round went as predicted** (gain in the edited items' average margin):
 
-The comparison this section exists for, edits confined to weights after the last router, is still running. A second run with a third of the step size, and a split of items that does not follow file order, is queued behind it.
+| Weights edited | Round 1: predicted → measured | Round 2 | Rounds that went backwards |
+| --- | --- | --- | ---: |
+| All weights | +7.6 → +3.0 | +4.9 → −0.5 | 2 of 6 |
+| The 1% with the largest gradient | +6.0 → +2.3 | +3.6 → −0.5 | 2 of 6 |
+| A random 1% | +0.76 → +0.82 | +0.67 → +0.62 | 0 of 6 |
+| Only weights after the last router | +1.97 → +1.77 | +1.31 → +1.11 | 0 of 6 |
+
+What the comparison shows:
+
+- **Every method fixes the edited items.** All four reach 99–100%. Fixing the examples you train on is easy and proves little.
+- **Generalization is partial.** Unseen items of the same kind improve by 6 to 13 points, from 63%. With 160 items, differences of under about 8 points between methods are not reliable, so the methods cannot be ranked on this column.
+- **The damage differs by a factor of six.** Editing all weights, or the highest-gradient 1%, raises held-out loss by 0.20 to 0.25, about what rounding to 4-bit weights costs. A random 1%, or only the weights after the last router, raises it by 0.03 to 0.05.
+- **Other categories did not move** for any method: within a point or two of 53.5%.
+- **The two damaging methods are also the two unstable ones.** They went backwards in two rounds of six, and got well under half of the gain the gradient promised. The two gentle methods moved steadily and close to prediction.
+- **Edits after the last router changed no routing decision**, as designed, and were among the two least damaging.
+
+**A flaw in this comparison, and its fix.** The four methods took steps of the same *size*, but the same size is not the same *force*. A step along the full gradient was predicted to gain 7.6; a step of the same size confined to a random 1% of weights was predicted to gain 0.76. So "all weights" was effectively taking steps ten times as aggressive, and much of its instability and damage may be step size, not which weights were touched. The next run gives every method the same predicted gain per round, which is the fair comparison. A run with a third of the step size, and a split of items that does not follow file order, is already under way.
 
 ## What this suggests for alignment tuning
 
@@ -205,6 +217,7 @@ These are working conclusions from one weak model. Each needs to be re-tested on
 - **One kind of behavior.** Grammatical preference between two sentences. Nothing here has been tested on question answering or instruction following.
 - **Gradient × weight is a first-order measure.** Section 2 shows exactly where it fails.
 - **Routing changes are counted per item.** "At least one token rerouted" saturates at 100% quickly. The next runs count the share of routing decisions that changed.
+- **The edit comparison matched step size, not predicted effect.** See Section 5.
 - **Sampling used 36 continuations of 24 tokens** from 12 prompts, at temperature 0.8.
 - **No statistical error bars yet.** With 670 items, an accuracy difference under about 4 points is noise.
 
@@ -220,7 +233,7 @@ The code is in [`crates/loopmind-train/src/study.rs`](../crates/loopmind-train/s
 
 ## Next iterations
 
-1. Finish the four-way edit comparison, then repeat it at a smaller step.
+1. Repeat the four-way edit comparison with every method given the same predicted gain per round, and at a smaller step.
 2. Run all three steps on the looped model at 4 loops. Routing happens on every pass there, so the discontinuity should be worse.
 3. Test whether the instability is the routing: edit with the routing frozen to the unedited model's choices and see if the predictions hold.
 4. Repeat on the 500M-token models, where far more answers are confidently right.
