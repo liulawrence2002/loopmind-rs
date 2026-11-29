@@ -67,7 +67,7 @@ For the self-pacing loop used so far, also paste:
 
 | Stage | What | About |
 | --- | --- | ---: |
-| 3d | Record the choice in `runs/whitepaper/choices.env` (`R2_SETTINGS`, `LONG_*`) | seconds |
+| 3d | Record the choice in `runs/whitepaper/choices.env` (done before the stop) | done |
 | 3e | Equal-time control (rule 6): measure both speeds, then train the baseline for the looped model's training time on 500M-build data | 1.5 h |
 | 4 | 500M single-pass baseline (`runs/wp-500m-noloop`), then the 500M looped model (`runs/pretrain-500m`) | 5 h, then 12 h |
 | 5 | Learning curves from 500M checkpoints | 1–2 h |
