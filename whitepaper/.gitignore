@@ -1,0 +1,6 @@
+# Downloaded tools and everything the build generates.
+/.tools/
+/build/
+/loopmind.pdf
+/loopmind-arxiv.tar.gz
+__pycache__/

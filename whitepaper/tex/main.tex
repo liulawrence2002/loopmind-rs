@@ -1,0 +1,22 @@
+% Entry point. meta, note, abstract and body are generated from docs/whitepaper.md by
+% scripts/build.py: edit the Markdown, not the generated files. To use a venue's style,
+% replace loopmind.sty here and keep the macros at its end (\code, \pending, and so on).
+\documentclass[10pt,letterpaper]{article}
+\usepackage{loopmind}
+\input{meta}
+
+\begin{document}
+
+\maketitle
+\draftnote{\input{note}}
+
+\begin{abstract}
+\input{abstract}
+\end{abstract}
+
+\input{body}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,114 @@
+# What the PDF needs that docs/whitepaper.md does not contain.
+
+# The author line is undecided, so the default is the anonymous-submission form.
+# Names go in "authors", one entry each; "affiliation" and "contact" may stay empty.
+authors = ["Anonymous Author(s)"]
+affiliation = ""
+contact = ""
+
+# Printed at the foot of the first page, before the date and the source revision.
+status = "Preprint. Work in progress."
+
+# Set to "https://github.com/<owner>/<repo>" to turn file names into links. Leave empty
+# for an anonymous submission: file names are then printed as paths in the repository.
+repo = ""
+
+# One entry per table. A table is found by its first header cell ("head") and the first
+# cell of its first row ("row"), without citations or code marks. A table with no entry
+# here is still typeset, without a number, and the build prints a warning.
+# "cols" optionally overrides the LaTeX column types; X is a column that wraps.
+
+[[table]]
+head = "Stage"
+row = "Prelude"
+label = "architecture"
+caption = "The layers of the model."
+cols = "lXX"
+
+[[table]]
+head = "Model"
+row = "LoopMind (mean 4)"
+label = "models"
+caption = "The comparison models."
+cols = "lrrrX"
+
+[[table]]
+head = "Variant"
+row = "State norm"
+label = "ablations"
+caption = "Recipe ablations. Each is LoopMind (mean 4) with one change."
+cols = "lXX"
+
+[[table]]
+head = "Variant"
+row = "Base (control)"
+label = "round-two"
+caption = "Round-two variants. All keep the looped core and the mixture of experts, except the no-loop models, which run once."
+cols = "lXX"
+
+[[table]]
+head = "Setting"
+row = "Optimizer"
+label = "optimization"
+caption = "Optimization settings."
+cols = "lX"
+
+[[table]]
+head = "Task"
+row = "ARC-Easy"
+label = "benchmarks"
+caption = "The eight benchmarks, with the accuracy of random choice and the score reported."
+
+[[table]]
+head = "r"
+row = "Loss"
+label = "loss-by-r"
+caption = "Held-out loss of LoopMind (mean 4) by loop count at inference, after 50M tokens."
+
+[[table]]
+head = "Task"
+row = "BLiMP"
+label = "benchmarks-50m"
+caption = "Benchmark accuracy (%) of LoopMind (mean 4) after 50M tokens. The last column gives the best accuracy over all loop counts."
+
+[[table]]
+head = "Model"
+row = "LoopMind (mean 4), best r (4)"
+label = "equal-params"
+caption = "Looping at equal parameters, as first designed."
+
+[[table]]
+head = "Model"
+row = "Looped, state normalized, best r (4)"
+label = "equal-params-norm"
+caption = "Looping at equal parameters, with the state normalized."
+
+[[table]]
+head = "Model"
+row = "Unshared, 10 layers"
+label = "equal-compute"
+caption = "Shared and unshared depth at equal compute, 10 layer passes per token."
+
+[[table]]
+head = "Model"
+row = "LoopMind as designed"
+label = "ablation-results"
+caption = "Recipe ablations: held-out loss by loop count at inference, after 50M tokens. Bold marks the lowest loss in each row."
+
+[[table]]
+head = "Variant"
+row = "State normalization alone (variable loops)"
+label = "round-two-results"
+caption = "Round two: held-out loss by loop count at inference, after 50M tokens. Bold marks the lowest loss in each row."
+
+[[table]]
+head = "Trained with"
+row = "Loop mean 4"
+label = "loop-depth"
+caption = "Held-out loss by loop count at inference, for four training recipes, after 50M tokens. Bold marks the lowest loss in each row."
+
+[[table]]
+head = "Seed"
+row = "42"
+label = "seeds"
+caption = "Two seeds of the no-recurrence model, after 50M tokens."

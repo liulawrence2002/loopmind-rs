@@ -1,0 +1,120 @@
+% Single-column preprint style: Times, 5.5in text block, ruled title, booktabs tables.
+% Written for this paper. It does not copy or claim any venue's style.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{loopmind}[2026/11/29 LoopMind preprint style]
+
+% Page and fonts
+\RequirePackage[letterpaper,textwidth=5.5in,textheight=9in,headheight=14pt,footskip=30pt]{geometry}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage[T1]{fontenc}
+\RequirePackage{amsmath}
+\RequirePackage{newtxtext}
+\RequirePackage{newtxmath}
+\RequirePackage[scaled=0.95]{inconsolata}
+\RequirePackage{textcomp}
+\RequirePackage{microtype}
+
+% Layout
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{array}
+\RequirePackage{tabularx}
+\RequirePackage{booktabs}
+\RequirePackage{float}
+\RequirePackage[font=small,labelfont=bf,labelsep=period,skip=6pt]{caption}
+\RequirePackage{enumitem}
+\RequirePackage{titlesec}
+\RequirePackage{fancyhdr}
+\RequirePackage{fancyvrb}
+\RequirePackage{upquote}
+
+% References and links. hyperref goes last.
+\RequirePackage[round,authoryear]{natbib}
+\definecolor{lmlink}{RGB}{26,60,125}
+\definecolor{lmpending}{RGB}{166,44,32}
+\definecolor{lmrule}{gray}{0.75}
+\RequirePackage[hyphens]{url}
+\RequirePackage[colorlinks,allcolors=lmlink,bookmarksnumbered]{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt plus 1pt minus 1pt}
+\setlength{\emergencystretch}{2em}
+\widowpenalty=10000
+\clubpenalty=10000
+
+% Headings
+\titleformat{\section}{\large\bfseries\raggedright}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalsize\bfseries\raggedright}{\thesubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{14pt plus 3pt minus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{10pt plus 2pt minus 2pt}{3pt}
+
+\setlist{itemsep=2pt,parsep=2pt,topsep=2pt,leftmargin=1.6em}
+
+% Tables and figures
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+\setlength{\tabcolsep}{5pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\setlength{\bibsep}{4pt plus 1pt}
+\renewcommand{\arraystretch}{1.08}
+\renewcommand{\tabularxcolumn}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Title block. meta.tex fills these in.
+\newcommand{\paperauthors}[1]{\gdef\lm@authors{#1}}
+\newcommand{\paperaffiliation}[1]{\gdef\lm@affiliation{#1}}
+\newcommand{\papercontact}[1]{\gdef\lm@contact{#1}}
+\newcommand{\paperfooter}[1]{\gdef\lm@footer{#1}}
+\gdef\lm@authors{}\gdef\lm@affiliation{}\gdef\lm@contact{}\gdef\lm@footer{}
+
+\renewcommand{\maketitle}{%
+  \thispagestyle{firstpage}%
+  \begin{center}
+    \hrule height 2pt
+    \vspace{0.18in}
+    % Narrower than the rules, so a long title breaks into balanced lines.
+    \parbox{4.6in}{\centering\LARGE\bfseries \@title\par}
+    \vspace{0.18in}
+    \hrule height 0.8pt
+    \vspace{0.22in}
+    {\large\bfseries \lm@authors\par}
+    \ifx\lm@affiliation\@empty\else\vspace{3pt}{\lm@affiliation\par}\fi
+    \ifx\lm@contact\@empty\else\vspace{2pt}{\small\ttfamily \lm@contact\par}\fi
+  \end{center}
+  \vspace{0.08in}%
+}
+
+\renewenvironment{abstract}{%
+  \begin{center}\large\bfseries Abstract\end{center}\vspace{-4pt}%
+  \begin{list}{}{\leftmargin=0.4in\rightmargin=0.4in\parsep=5pt\topsep=0pt\listparindent=0pt}%
+  \item\relax
+}{\end{list}\vspace{4pt}}
+
+% An unnumbered footnote on the first page for the draft note.
+\newcommand{\draftnote}[1]{%
+  \begingroup
+  \renewcommand{\thefootnote}{}%
+  \footnotetext{\hspace*{-1.6em}#1}%
+  \endgroup
+}
+
+% Running head and foot
+\fancypagestyle{firstpage}{%
+  \fancyhf{}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \fancyfoot[L]{\footnotesize \lm@footer}%
+  \fancyfoot[R]{\footnotesize \thepage}%
+}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\small \thepage}
+
+% Macros the generated text uses
+\newcommand{\code}[1]{\texttt{#1}}
+% A header cell of several short lines. A tabular, not a \shortstack: it keeps baselines level.
+\newcommand{\headcell}[1]{\begin{tabular}[b]{@{}r@{}}#1\end{tabular}}
+\newcommand{\pending}[1]{\textcolor{lmpending}{\textbf{#1}}}
+\newcommand{\secref}[1]{\hyperref[#1]{Section~\ref*{#1}}}
+\newcommand{\figref}[1]{\hyperref[#1]{Figure~\ref*{#1}}}
+\DefineVerbatimEnvironment{codeblock}{Verbatim}{%
+  fontsize=\footnotesize,samepage=true,frame=lines,framerule=0.4pt,rulecolor=\color{lmrule},framesep=6pt}
