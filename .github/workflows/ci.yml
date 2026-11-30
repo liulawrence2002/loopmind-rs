@@ -46,6 +46,7 @@ jobs:
       - name: Script tests
         run: |
           python3 scripts/test_whitepaper_select.py
+          python3 scripts/test_audit_paper.py
           python3 python/test_quick_pairs.py
 
   parity:
