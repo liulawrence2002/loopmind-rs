@@ -19,6 +19,7 @@ exact combination has already been trained.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -263,6 +264,40 @@ def final_choice(first_base: list[str]) -> tuple[list[str], str, list[str]]:
     return settings, "", notes
 
 
+# Rule 7: the learning-rate sweep of the two models that go to 500M tokens.
+SWEEP_RATES = ["6e-4", "1.2e-3", "2.4e-3", "4.8e-3", "9.6e-3"]
+SWEEP_FIRST = {"loop": "wp-abl-statenorm", "base": "wp-noloop"}  # the 6e-4 runs
+
+
+def sweep_stage(model: str, rate: str) -> str:
+    return SWEEP_FIRST[model] if rate == SWEEP_RATES[0] else f"wp-lr-{model}-{rate}"
+
+
+def sweep_loss(model: str, rate: str):
+    """Best held-out loss; infinity for a run that diverged; None for one not scored yet."""
+    try:
+        values = json.loads((BENCH / f"val-{sweep_stage(model, rate)}.json").read_text())["loss"].values()
+    except (OSError, ValueError):
+        return None
+    # A loss that is not a number is written as null, or as NaN.
+    finite = [value for value in values if isinstance(value, (int, float)) and math.isfinite(value)]
+    return min(finite) if finite else math.inf
+
+
+def sweep_next(model: str):
+    """(next rate to train, None) while there is one, else (None, the best rate)."""
+    scored = {}
+    for index, rate in enumerate(SWEEP_RATES):
+        needed = index <= 2 or min(scored, key=scored.get) == SWEEP_RATES[index - 1]
+        if not needed:
+            break
+        value = sweep_loss(model, rate)
+        if value is None:
+            return rate, None
+        scored[rate] = value
+    return None, min(scored, key=scored.get)
+
+
 def read_base() -> list[str]:
     path = ROOT / "runs" / "whitepaper" / "choices.env"
     try:
@@ -298,6 +333,11 @@ def main() -> None:
     elif command == "twin":
         # The no-loop twin of a settings list given as arguments.
         print(" ".join(merge(sys.argv[2:], NO_LOOP)))
+    elif command == "sweep":
+        # `run MODEL STAGE RATE` for the next run the rule needs, or `best MODEL STAGE RATE`.
+        model = sys.argv[2]
+        rate, best = sweep_next(model)
+        print("run" if best is None else "best", model, sweep_stage(model, best or rate), best or rate)
     elif command == "final":
         settings, stage, notes = final_choice(read_base())
         print(f"R2_SETTINGS='{' '.join(settings)}'")
