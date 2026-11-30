@@ -62,6 +62,8 @@ For the self-pacing loop used so far, also paste:
 
 - The looped model leads its exact single-pass twin by 0.090 and the best single-pass model by 0.049, against a seed gap of 0.003.
 - Round two is complete. No variant beat state normalization alone by the 0.03 threshold, so the rules choose it for the 500M runs. The 500M baseline is the plain no-recurrence model, the stronger single pass at 50M.
+- **Equal training time: the loop loses, 4.089 against 3.507** (rule 6, decided 11-29 21:45).
+- **The 50M learning rate was too low, for every model.** It is the edge of a two-point grid, and the same model at the same tokens is 0.24 better when its rate is not decayed early. Treat the 50M rankings as provisional until a sweep covers both the looped and the single-pass model.
 - The full account is in [docs/whitepaper.md](docs/whitepaper.md), and the history in [docs/timeline/](docs/timeline/README.md).
 
 **What the pipeline does next**, in order, with rough durations on this laptop. The choice is already recorded in `runs/whitepaper/choices.env` (`LONG_STAGE=wp-abl-statenorm`, `LONG_BASELINE_STAGE=wp-noloop`), so on resume the pipeline starts at stage 3e:

@@ -34,6 +34,8 @@ TABLES = {
                  "Looped, state normalized, `r = 1`": ("wp-abl-statenorm", ONCE),
                  "The same model trained to run once": ("wp-statenorm-noloop", ONCE),
                  "No recurrence, no norm (from above)": ("wp-noloop", ONCE)},
+    ("5.2", 2): {"Looped, state normalized, 50M tokens": ("wp-abl-statenorm", LOOPED), "Single pass, 50M tokens": ("wp-noloop", ONCE),
+                 "Single pass, 126M tokens (equal time)": ("wp-time-baseline", ONCE)},
     ("5.3", 0): {"Unshared, 10 layers": ("wp-unshared", ONCE), "Looped, state normalized, `r = 4`": ("wp-abl-statenorm", LOOPED),
                  "LoopMind as designed, `r = 4`": ("wp-loop4", LOOPED)},
     ("5.4", 0): {"LoopMind as designed": ("wp-loop4", LOOPED), "No recurrence": ("wp-noloop", ONCE),
