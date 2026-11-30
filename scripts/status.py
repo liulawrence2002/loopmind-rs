@@ -35,6 +35,14 @@ def processes(pattern: str) -> list[tuple[str, str]]:
     return found
 
 
+def stopped(pid: str) -> bool:
+    """Whether the process is stopped (the thermal guard pauses study jobs with SIGSTOP)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T"
+    except (OSError, IndexError):
+        return False
+
+
 def read_json(path: Path):
     try:
         return json.loads(path.read_text())
@@ -189,7 +197,7 @@ def study() -> None:
             lines = last_lines(log, 1)
             if lines:
                 note = f"\n      last: {lines[0][:120]} ({age(log)})"
-        print(f"  [{pid}] {command[:110]}{note}")
+        print(f"  [{pid}] {'PAUSED, not running: ' if stopped(pid) else ''}{command[:110]}{note}")
     if JOBS.exists():
         counts = {state: len(list((JOBS / state).glob("*.sh"))) for state in ("pending", "running", "done", "failed")}
         print("  job queue: " + ", ".join(f"{count} {state}" for state, count in counts.items()))

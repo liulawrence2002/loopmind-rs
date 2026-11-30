@@ -81,6 +81,11 @@ status() {
   done
   local workers
   workers=$(pgrep -fc "^bash scripts/jobs.sh worker " || true)
+  # A job the thermal guard has paused is still in running/, but it is not running.
+  local pid
+  for pid in $(pgrep -f '(^|/)target-study/release/(loopmind|loopmind-lab) ' || true); do
+    case "$(ps -o stat= -p "$pid" 2> /dev/null)" in T*) echo "PAUSED by the thermal guard, not running: pid $pid, $(ps -o time= -p "$pid" | tr -d ' ') of CPU time so far" ;; esac
+  done
   echo "workers: ${workers:-0}$([ -e "$Q/stop" ] && echo ' (stopping)')"
 }
 
