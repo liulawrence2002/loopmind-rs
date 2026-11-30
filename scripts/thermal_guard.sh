@@ -89,7 +89,7 @@ guard() {
       if [ -n "$percent" ] && [ "$percent" -le "$LOW" ]; then
         echo "=== $(date '+%F %T') battery at ${percent}%: pausing everything (scripts/pause_all.sh)" >> "$LOG"
         rm -f "$PIDFILE"
-        setsid nohup scripts/pause_all.sh >> "$LOG" 2>&1 < /dev/null &
+        PAUSE_REASON="battery at ${percent}%" setsid nohup scripts/pause_all.sh >> "$LOG" 2>&1 < /dev/null &
         exit 0
       fi
     fi

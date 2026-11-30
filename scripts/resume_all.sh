@@ -46,6 +46,7 @@ else
 fi
 
 scripts/thermal_guard.sh start
+scripts/supervise.sh start
 
 if pgrep -f '^bash scripts/jobs.sh worker ' > /dev/null; then
   echo "job workers already running"
