@@ -34,7 +34,7 @@ Read chapter 2 first for the science, chapter 1 for how the system came to be, c
 - Times are Eastern (UTC-5), as `git log` shows them. Session-record timestamps were converted from UTC.
 - Commit hashes are those on `main`. #10 and #11 were rebase-merged, so the pull requests' own commit lists show other hashes for the same commits.
 - Numbers come from commits, the docs, and the run logs and reports under `runs/`. That folder is not in git, so a reader of the repository can check the code and the docs but not every log line; the chapters say which source each number came from.
-- Where two sources disagreed, the chapters give both. Inconsistencies found while writing this history were fixed in the docs (commit `0e32bb4`).
+- Where two sources disagreed, the chapters give both. Inconsistencies found while writing this history were fixed in the docs (commit `b7cf869`).
 - The chapters were drafted from the git history, the pull requests, the docs, the run logs and the session record, then checked against them. They leave out personal details on purpose.
 
 ## Keeping it current
