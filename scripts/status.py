@@ -153,7 +153,10 @@ def results() -> None:
         report = read_json(path)
         if not report:
             continue
-        loss = report["loss"]
+        loss = {key: value for key, value in report["loss"].items() if isinstance(value, (int, float))}
+        if not loss:
+            print(f"  {path.stem.removeprefix('val-'):18s} diverged")
+            continue
         best = min(loss, key=loss.get)
         by_r = "  ".join(f"{key} {value:.3f}" for key, value in sorted(loss.items(), key=lambda kv: int(kv[0][1:])))
         bench = read_json(path.with_name(path.name.removeprefix("val-")))
