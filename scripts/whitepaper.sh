@@ -257,6 +257,10 @@ make_pretrain() {
   with_lr "$1" "$2"
   sed -i -e "s|^model = .*|model = \"$3\"|" -e "s|^run_dir = .*|run_dir = \"$4\"|" \
     -e "s|^val_loops = .*|val_loops = [1, 2, 4, 8, 16, 32]|" "$2"
+  # A caller's own change to the config, as a sed program (rule 8 uses it).
+  if [ -n "${EXTRA_SED:-}" ]; then
+    sed -i "$EXTRA_SED" "$2"
+  fi
 }
 
 # probe_speed MODEL: median training tokens/s of MODEL on the 50M recipe, over steps 11 to
@@ -666,9 +670,45 @@ rate_of() {
   shift
   "$@"
 }
-# The 500M baseline had started at 6e-4 before rule 7; it goes on if that rate was chosen.
+# 3g. Rule 8, between the sweep and the 500M runs: does the best rate fall with run length
+# (single pass, 12.5M tokens), and is beta2 = 0.997 better than 0.95 (each model)?
+rule8() {
+  local key=$1 model=$2 loops=$3 rate=$4 extra=$5 ask=$6 what stage answer last=""
+  # shellcheck disable=SC2086
+  while read -r what stage answer < <("$PY" scripts/whitepaper_select.py $ask); [ "$what" = run ]; do
+    if [ "$stage" = "$last" ]; then
+      status "stopped: rule 8, $stage has no result"
+      log "rule 8: $stage has no result; stopping, no choice is made"
+      exit 1
+    fi
+    last=$stage
+    log "rule 8: $stage"
+    (
+      EXTRA_SED=$extra
+      if [ "$ask" = horizon ]; then rate=$answer; fi
+      rate_of "$rate" variant "$stage" "$model" "$loops"
+    )
+  done
+  if [ "$what" != best ]; then
+    status "stopped: rule 8, no answer for $key"
+    exit 1
+  fi
+  printf '%s=%s\n' "$key" "$answer" >> "$WP/choices.env"
+  log "rule 8: $key=$answer"
+}
+have() { grep -q "^$1=" "$WP/choices.env"; }
+have LR500_DIVISOR || rule8 LR500_DIVISOR "$LONG_BASELINE" 1 - 's|^max_steps = .*|max_steps = 0\ntotal_steps = 382|' horizon
+have BETA2_BASE || rule8 BETA2_BASE "$LONG_BASELINE" 1 "$SWEEP_BASE_LR" 's|^beta2 = .*|beta2 = 0.997|' "beta2 base"
+have BETA2_LOOP || rule8 BETA2_LOOP "$LONG_MODEL" "1,2,4,8,16" "$SWEEP_LOOP_LR" 's|^beta2 = .*|beta2 = 0.997|' "beta2 loop"
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+report
+BASE_LR500=$("$PY" -c "print('%.2e' % (float('$SWEEP_BASE_LR') / $LR500_DIVISOR))")
+LOOP_LR500=$("$PY" -c "print('%.2e' % (float('$SWEEP_LOOP_LR') / $LR500_DIVISOR))")
+
+# The 500M baseline had started at 6e-4 before rule 7; it goes on if nothing changed.
 kept=runs/wp-500m-noloop.stopped-6e-4
-if [ "$SWEEP_BASE_LR" = 6e-4 ] && [ -e "$kept/latest.json" ] && [ ! -e runs/wp-500m-noloop ]; then
+if [ "$SWEEP_BASE_LR/$LR500_DIVISOR/$BETA2_BASE" = 6e-4/1/0.95 ] && [ -e "$kept/latest.json" ] && [ ! -e runs/wp-500m-noloop ]; then
   mv "$kept" runs/wp-500m-noloop
   log "500M baseline: resuming the run stopped for the sweep"
 fi
@@ -676,7 +716,8 @@ fi
 # 4. The 500M runs: the single-pass baseline first, as a rehearsal of the recipe over a
 # full schedule and a reference curve, then the looped model.
 if ! is_done wp-500m-noloop && [ ! -e runs/wp-500m-noloop/latest.json ]; then
-  rate_of "$SWEEP_BASE_LR" with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
+  rate_of "$BASE_LR500" with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
+  sed -i "s|^beta2 = .*|beta2 = $BETA2_BASE|" "$WP/configs/pretrain-500m-noloop.toml"
   sed -i "s|^model = .*|model = \"$LONG_BASELINE\"|" "$WP/configs/pretrain-500m-noloop.toml"
   batch=$(probe_batch "$WP/configs/pretrain-500m-noloop.toml" | tail -1)
   sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-noloop.toml"
@@ -688,7 +729,7 @@ bench wp-500m-noloop runs/wp-500m-noloop 1
 bench quick-wp-500m-noloop runs/wp-500m-noloop 1 --bench-dir "$QUICK"
 report
 if ! is_done wp-500m-loop && [ ! -e runs/pretrain-500m/latest.json ]; then
-  rate_of "$SWEEP_LOOP_LR" make_pretrain configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml" "$LONG_MODEL" runs/pretrain-500m
+  EXTRA_SED="s|^beta2 = .*|beta2 = $BETA2_LOOP|" rate_of "$LOOP_LR500" make_pretrain configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml" "$LONG_MODEL" runs/pretrain-500m
   if has_fixed_loops "$LONG_MODEL"; then
     batch=$(probe_batch "$WP/configs/pretrain-500m-loop.toml" | tail -1)
     sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-loop.toml"
