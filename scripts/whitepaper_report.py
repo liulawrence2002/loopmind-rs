@@ -418,6 +418,20 @@ def main() -> None:
                 out.append(f"| {label} | {count} | {value:.3f} ({key}) |")
         out.append("")
 
+    # Rule 7: the learning-rate sweep.
+    rates = ["6e-4", "1.2e-3", "2.4e-3", "4.8e-3", "9.6e-3"]
+    sweep_rows = []
+    for label, key, first in (("Looped, state normalized", "loop", "wp-abl-statenorm"), ("Single pass", "base", "wp-noloop")):
+        cells = []
+        for index, rate in enumerate(rates):
+            report = held_out(first if index == 0 else f"wp-lr-{key}-{rate}")
+            finite = [v for v in (report or {"loss": {}})["loss"].values() if isinstance(v, (int, float)) and v == v]
+            cells.append(f"{min(finite):.3f}" if finite else ("diverged" if report else ""))
+        sweep_rows.append(f"| {label} | " + " | ".join(cells) + " |")
+    if any(held_out(f"wp-lr-{key}-{rate}") for key in ("loop", "base") for rate in rates):
+        out += ["## Learning-rate sweep at 50M tokens", "", "Best held-out loss over r, by peak learning rate.", "",
+                "| Model | " + " | ".join(rates) + " |", "| --- |" + " ---: |" * len(rates)] + sweep_rows + [""]
+
     big = [("LoopMind, 500M tokens", "pretrain-500m", "wp-500m-loop"),
            ("No recurrence, 500M tokens", "wp-500m-noloop", "wp-500m-noloop")]
     big_reports = [(label, run, read_json(BENCH / f"{stage}.json")) for label, run, stage in big]
@@ -499,9 +513,9 @@ def main() -> None:
         out.append("")
 
     pairs = [("No recurrence, as designed", "wp-noloop", "wp-noloop-s7"),
-             ("Chosen looped model", picked.get("LONG_STAGE", ""), "wp-long-s7")]
+             ("Chosen looped model, at its best rate", picked.get("SWEEP_LOOP_STAGE", ""), "wp-long-s7")]
     # The 500M baseline's own pair, unless it is the plain no-recurrence model above.
-    baseline = picked.get("LONG_BASELINE_STAGE", "")
+    baseline = picked.get("SWEEP_BASE_STAGE", "")
     if baseline and baseline != "wp-noloop":
         pairs.append(("Single-pass baseline", baseline, "wp-long-noloop-s7"))
     seed_rows = []

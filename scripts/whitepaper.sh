@@ -621,10 +621,62 @@ equal_time() {
 }
 equal_time 60
 
+# 3f. Rule 7: the learning rate of each 500M model, from a sweep at 50M tokens. The rates
+# to try and the choice are scripts/whitepaper_select.py sweep. A run that cannot finish
+# stops the pipeline: the rule allows no choice until every planned run has a result.
+sweep_model() {
+  local key=$1 model=$2 loops=$3 what name stage rate last=""
+  while read -r what name stage rate < <("$PY" scripts/whitepaper_select.py sweep "$key"); [ "$what" = run ]; do
+    if [ "$stage" = "$last" ]; then
+      status "stopped: learning-rate sweep, $stage has no result"
+      log "sweep: $stage has no result; stopping, no choice is made"
+      exit 1
+    fi
+    last=$stage
+    log "sweep: $name at $rate"
+    (
+      LR=$rate
+      MIN_LR=$("$PY" -c "print('%.1e' % (float('$rate') / 10))")
+      variant "$stage" "$model" "$loops"
+    )
+  done
+  if [ "$what" != best ]; then
+    status "stopped: learning-rate sweep, no answer for $key"
+    exit 1
+  fi
+  SWEEP_STAGE=$stage
+  SWEEP_RATE=$rate
+}
+if ! grep -q '^SWEEP_BASE_LR=' "$WP/choices.env"; then
+  sweep_model base "$LONG_BASELINE" 1
+  base_stage=$SWEEP_STAGE base_rate=$SWEEP_RATE
+  sweep_model loop "$LONG_MODEL" "1,2,4,8,16"
+  printf 'SWEEP_LOOP_LR=%s\nSWEEP_LOOP_STAGE=%s\nSWEEP_BASE_STAGE=%s\nSWEEP_BASE_LR=%s\n' \
+    "$SWEEP_RATE" "$SWEEP_STAGE" "$base_stage" "$base_rate" >> "$WP/choices.env"
+  log "sweep: looped model $SWEEP_RATE ($SWEEP_STAGE), baseline $base_rate ($base_stage)"
+fi
+# shellcheck disable=SC1091
+source "$WP/choices.env"
+report
+
+# rate_of RATE COMMAND...: run COMMAND with that peak rate, and a tenth of it as the floor.
+rate_of() {
+  local LR=$1 MIN_LR
+  MIN_LR=$("$PY" -c "print('%.1e' % (float('$1') / 10))")
+  shift
+  "$@"
+}
+# The 500M baseline had started at 6e-4 before rule 7; it goes on if that rate was chosen.
+kept=runs/wp-500m-noloop.stopped-6e-4
+if [ "$SWEEP_BASE_LR" = 6e-4 ] && [ -e "$kept/latest.json" ] && [ ! -e runs/wp-500m-noloop ]; then
+  mv "$kept" runs/wp-500m-noloop
+  log "500M baseline: resuming the run stopped for the sweep"
+fi
+
 # 4. The 500M runs: the single-pass baseline first, as a rehearsal of the recipe over a
 # full schedule and a reference curve, then the looped model.
 if ! is_done wp-500m-noloop && [ ! -e runs/wp-500m-noloop/latest.json ]; then
-  with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
+  rate_of "$SWEEP_BASE_LR" with_lr configs/whitepaper/pretrain-500m-noloop.toml "$WP/configs/pretrain-500m-noloop.toml"
   sed -i "s|^model = .*|model = \"$LONG_BASELINE\"|" "$WP/configs/pretrain-500m-noloop.toml"
   batch=$(probe_batch "$WP/configs/pretrain-500m-noloop.toml" | tail -1)
   sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-noloop.toml"
@@ -636,7 +688,7 @@ bench wp-500m-noloop runs/wp-500m-noloop 1
 bench quick-wp-500m-noloop runs/wp-500m-noloop 1 --bench-dir "$QUICK"
 report
 if ! is_done wp-500m-loop && [ ! -e runs/pretrain-500m/latest.json ]; then
-  make_pretrain configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml" "$LONG_MODEL" runs/pretrain-500m
+  rate_of "$SWEEP_LOOP_LR" make_pretrain configs/pretrain-500m.toml "$WP/configs/pretrain-500m-loop.toml" "$LONG_MODEL" runs/pretrain-500m
   if has_fixed_loops "$LONG_MODEL"; then
     batch=$(probe_batch "$WP/configs/pretrain-500m-loop.toml" | tail -1)
     sed -i "s|^micro_batch = .*|micro_batch = $batch|" "$WP/configs/pretrain-500m-loop.toml"
@@ -678,10 +730,10 @@ sft_stage wp-sft-noloop configs/whitepaper/sft-500m-noloop.toml runs/wp-sft-nolo
 
 # 7. Run-to-run spread of the chosen pair at 50M tokens: a second seed of the looped
 # model and of the 500M baseline. $LONG_STAGE and $LONG_BASELINE_STAGE are the two at seed 42.
-variant wp-long-s7 "$LONG_MODEL" "1,2,4,8,16" 7
+rate_of "$SWEEP_LOOP_LR" variant wp-long-s7 "$LONG_MODEL" "1,2,4,8,16" 7
 # The plain no-recurrence model already has its second seed (wp-noloop-s7).
-if [ "$LONG_BASELINE_STAGE" != wp-noloop ]; then
-  variant wp-long-noloop-s7 "$LONG_BASELINE" 1 7
+if [ "$SWEEP_BASE_STAGE" != wp-noloop ]; then
+  rate_of "$SWEEP_BASE_LR" variant wp-long-noloop-s7 "$LONG_BASELINE" 1 7
 fi
 report
 
