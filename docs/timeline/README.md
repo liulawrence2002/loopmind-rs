@@ -27,7 +27,8 @@ Read chapter 2 first for the science, chapter 1 for how the system came to be, c
 | 11-29, early morning | State normalization reverses the result: 4.089. Round two designed from a literature review and an independent review. `main` cleaned up (#10). |
 | 11-29, morning to afternoon | Round two. Controls added and disclosed: fixed loops plus state norm fail together (4.205); width makes no difference (4.090); the state-norm model run once scores 4.179, so the gain belongs to the loop. Soft routing, the plain recipe and deep supervision do not beat 4.089. Quick-answer fine-tuning data, chat-format scoring, an equal-training-time control, and a stronger 500M baseline. A thermal guard and pause/resume scripts. #11 merged. |
 | 11-29, evening | Round two ends: sampled routing (4.176) and the averaged balance loss (4.092) are not adopted, so the rules choose state normalization alone for 500M, against the plain single-pass baseline. A battery-aware guard, `handoff.md`, and #12 merged. Paused for a reboot at 18:35. |
-| Next | The equal-time control, the 500M baseline and looped runs, fine-tuning on two mixes, evaluations, the second seed. |
+| 11-29, night | The equal-time control: the single-pass model wins, 3.507 against 4.089. It also showed that the 50M learning rate was too low for every model, so the 50M rankings are provisional. Several overstated claims corrected; an auditor for the paper's tables. |
+| Next | The 500M baseline and looped runs, fine-tuning on two mixes, evaluations, the second seed. |
 
 ## Conventions
 
