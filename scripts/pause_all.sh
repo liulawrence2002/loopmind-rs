@@ -32,6 +32,10 @@ stop() { # stop PATTERN LABEL
   gone "$1" && echo "stopped $2" || echo "WARNING: $2 is still running: $(pgrep -f "$1" | tr '\n' ' ')"
 }
 
+# 0. The marker first: from here on nothing and nobody restarts the work before
+# resume_all.sh. Written last, the supervisor could restart the pipeline halfway through.
+date "+paused on purpose at %F %T: ${PAUSE_REASON:-by scripts/pause_all.sh}" > runs/PAUSED
+
 # 1. The GPU pipeline: the script first, so it does not start the next stage, then its job.
 stop '^bash scripts/whitepaper.sh' "the pipeline script"
 stop '^(\./)?target/release/loopmind (pretrain|sft|bench|val-loss|eval) ' "the pipeline's training or evaluation"
@@ -57,10 +61,7 @@ for job in runs/jobs/running/*.sh; do
   echo "requeued $(basename "$job")"
 done
 
-# 3. Leave a marker, so that nothing and nobody restarts the work before resume_all.sh.
-date '+paused on purpose at %F %T by scripts/pause_all.sh' > runs/PAUSED
-
-# 4. Where things stand.
+# 3. Where things stand.
 echo
 echo "pipeline: $(cat runs/whitepaper/STATUS 2> /dev/null)"
 echo "stages finished: $(find runs/whitepaper -maxdepth 1 -name '*.done' | wc -l) markers"

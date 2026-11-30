@@ -37,6 +37,8 @@ Start with the first two. The rest are reference.
 | `scripts/status.py` | One screen: pipeline stage and time left, results so far, GPU, CPU study jobs. |
 | `scripts/whitepaper.sh` | The whole whitepaper pipeline. Resumable. |
 | `scripts/pause_all.sh`, then `scripts/resume_all.sh` | Stop the pipeline, the CPU jobs, and the thermal guard before a reboot or closing the laptop, and start them again after. Training resumes from its last checkpoint. |
+| `scripts/supervise.sh start` | Restarts the pipeline if it dies and resumes after a low-battery stop. Leaves deliberate pauses, and stops that need a decision, alone. |
+| `scripts/next_event.sh` | Waits for the next result, choice, pause or problem, prints it, and exits. |
 | `scripts/thermal_guard.sh start` | Pauses the CPU jobs when the laptop overheats and clocks its CPU down, which otherwise halves training speed, or runs on battery; resumes them when it cools or is plugged in. At 20% battery it stops everything cleanly with `scripts/pause_all.sh`. |
 | `scripts/audit_paper.py` | Checks every cell of the paper's results tables against the result files. Fails on a mismatch and on any cell it cannot check. |
 | `scripts/whitepaper_report.py` | Rebuilds `runs/whitepaper/results.md` and its figures. |
