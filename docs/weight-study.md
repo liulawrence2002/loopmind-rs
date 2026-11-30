@@ -439,6 +439,10 @@ These are working conclusions from two weak models. Each needs to be re-tested o
 6. **Report the answer's own probability, not only the margin.** A margin can widen while the correct answer becomes *less* likely, if the wrong answer falls faster. The published work on preference tuning names this failure. The edit runs now report the correct answer's log-probability beside the margin. A first small check (two rounds, about 30 edited items) showed the pattern: the margin rose by 2.8 while the correct answer's log-probability rose by 0.14, and on unseen items it fell by 0.6 even as accuracy rose. So these edits work mostly by suppressing the wrong answer. Full-size runs with this column are the next step before drawing on it.
 7. **Precision is a free variable; structure is not.** These models tolerate heavy rounding of their weights. That leaves room for storing or shipping them compactly, and it means low-order bits cannot be relied on to carry anything.
 
+## Prior work
+
+MoEEdit (Gu et al., 2026, [arXiv 2602.10965](https://arxiv.org/abs/2602.10965)) says it is the first to identify routing instability as a central obstacle to editing mixture-of-experts models, and measures how much ordinary edits reroute tokens in 20B and 30B models. This study was done without knowing of it and does not claim that finding. What it adds, at a very different scale: how large a gradient's error is when a routing decision flips and that it is exact when none does, hard top-2 routing trained from scratch at 10M parameters, and what looping the core changes.
+
 ## Limits
 
 - **Two models, both weak.** About 54% on the test items. On models this close to chance, "right" and "wrong" answers are often near-ties.
