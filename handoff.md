@@ -5,6 +5,7 @@ How to restart the LoopMind work after a reboot or a break, and what to do next.
 ## 1. After a reboot
 
 1. Plug in the charger and keep the lid open. On battery the guard stops everything at 20%, and a suspend breaks CUDA until the driver is reloaded.
+   Set the power profile back to normal if it is not: `powerprofilesctl get` should not say `power-saver` (`powerprofilesctl set balanced` changes it). The equal-time probe waits for both.
 2. From the repository root:
 
    ```bash

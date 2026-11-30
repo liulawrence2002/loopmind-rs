@@ -324,14 +324,14 @@ The equal-force run on the same model, each round taking the step predicted to r
 - **The full gradient is again the gentlest.** For the same predicted gain it raises held-out loss least (0.009) with the smallest change to the weights, as in the other two models.
 - **The coda is again the predictable one** (0.96 to 1.01 every round), and here it is also the most damaging (0.040), more so than in the other models. That fits this model putting more of the answer in the coda.
 - **The routers respond worst to a gradient**, as before: one round even moved the margin slightly the wrong way.
-- On three models, every conclusion of the equal-force comparison now holds: damage follows force, not location; predictability follows routing; and the routers should not be steered by gradient.
+- **One earlier conclusion does not hold here.** On the first two models the full gradient and the coda-only gradient cost about the same loss for the same predicted gain (0.014 against 0.015 without a loop, 0.011 against 0.015 looped). Here the coda costs more than four times as much (0.040 against 0.009). Location does matter in this model. The other two conclusions hold on all three: predictability follows routing, and the routers should not be steered by gradient.
 
 
 
 **Where this leaves the comparison.**
 
 1. **Predictability is about routing.** Edits that cannot change a routing decision do exactly what the gradient says. This held in every run on both models.
-2. **Damage is about force, not location.** Given the same predicted gain, the full gradient and the after-router gradient cost the same. Small steps make routing changes mostly harmless.
+2. **Damage follows force more than location, on two of three models.** Given the same predicted gain, the full gradient and the after-router gradient cost about the same in the no-loop and the original looped model. In the state-normalized looped model the coda-only edit cost more than four times as much, so this is not general. Small steps make routing changes mostly harmless.
 3. **Do not steer the routers by gradient.**
 4. **No method generalizes better than another** on the evidence so far: unseen items improve by 6 to 17 points for all of them, and with about 155 items the differences are noise.
 5. **Anchoring reduces damage** at a given result (third run), and is the one refinement that clearly helped.

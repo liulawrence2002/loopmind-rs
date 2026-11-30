@@ -262,21 +262,44 @@ make_pretrain() {
 # probe_speed MODEL: median training tokens/s of MODEL on the 50M recipe, over steps 11 to
 # 40 of a throwaway run. Two models probed back to back share the machine's conditions
 # (other jobs, temperature), which the speeds logged by their full runs did not.
+# Prints 0 if three attempts fail. Its stdout is the answer, so log lines go to stderr.
 probe_speed() {
-  local config=$WP/configs/probe-speed.toml
-  wait_for_cuda
+  local config=$WP/configs/probe-speed.toml attempt
+  for attempt in 1 2 3; do
+    wait_for_cuda >&2
+    probe_speed_once "$1" && return 0
+    log "speed probe of $1 failed (attempt $attempt, $WP/probe-speed.log)" >&2
+    sleep "${PROBE_RETRY:-60}"
+  done
+  echo 0
+}
+
+# The power state the probes may run in: mains, and not the power-saver profile. Capping
+# the CPU slows a single-pass model more than a looped one, so a probe taken that way
+# would give the baseline too few steps and favor the loop.
+probe_conditions() {
+  local online profile
+  online=$(cat /sys/class/power_supply/A*/online 2> /dev/null | head -1)
+  profile=$(powerprofilesctl get 2> /dev/null || echo unknown)
+  if [ "${online:-1}" = 0 ]; then
+    echo battery
+  else
+    echo "$profile"
+  fi
+}
+
+probe_speed_once() {
   rm -rf runs/probe-speed
   with_lr configs/whitepaper/pretrain-50m-loop4.toml "$config"
   sed -i -e "s|^model = .*|model = \"$1\"|" -e 's|^run_dir = .*|run_dir = "runs/probe-speed"|' \
     -e 's|^val_every = .*|val_every = 0|' "$config"
   if ! "$BIN" pretrain --config "$config" --max-steps 40 > "$WP/probe-speed.log" 2>&1; then
-    echo 0
-    return 0
+    return 1
   fi
   "$PY" -c '
 import json, statistics, sys
 rows = [json.loads(line) for line in open(sys.argv[1])]
-print(round(statistics.median(r["tokens_per_sec"] for r in rows if r["step"] > 10)))' runs/probe-speed/metrics.jsonl
+print(round(statistics.median(r["tokens_per_sec"] for r in rows if r["step"] > 10)))' runs/probe-speed/metrics.jsonl || return 1
   rm -rf runs/probe-speed
 }
 
@@ -546,23 +569,42 @@ report
 # so it is also trained for as long as the looped model took on its 50M tokens: more steps,
 # drawn at random from the 500M build of the same sources and mix, with the learning-rate
 # schedule spanning them. Validation documents are chosen per document by a seeded hash,
-# so the 500M training split holds none of the 50M validation split it is scored on.
-if ! grep -q '^EQUAL_TIME_STEPS=' "$WP/choices.env"; then
-  loop_speed=$(probe_speed "$LONG_MODEL")
-  base_speed=$(probe_speed "$LONG_BASELINE")
-  if [ "${loop_speed:-0}" -gt 0 ] && [ "${base_speed:-0}" -gt 0 ]; then
+# so no document of the 50M validation split is in the 500M training split. (Duplicated web
+# text is another matter: docs/whitepaper.md, Section 4.6, gives the measured overlap.)
+#
+# equal_time MINUTES: waits up to MINUTES for the power state the probes need. If it does
+# not come, or a probe fails, nothing is recorded and the stage is tried again at the end
+# of the pipeline, so a promised control is never dropped in silence.
+equal_time() {
+  local waited=0 state loop_speed base_speed steps config=$WP/configs/pretrain-time-baseline.toml
+  if ! grep -q '^EQUAL_TIME_STEPS=' "$WP/choices.env"; then
+    while :; do
+      state=$(probe_conditions)
+      case "$state" in battery | power-saver) ;; *) break ;; esac
+      # On battery nothing heavy should start, so that wait has no limit.
+      if [ "$state" != battery ]; then
+        if [ "$waited" -ge "$1" ]; then
+          log "equal time: still in $state after $waited minutes; put off to the end"
+          return 0
+        fi
+        waited=$((waited + 1))
+      fi
+      status "equal time: waiting for mains power and a profile other than power-saver (now: $state)"
+      sleep "${PROBE_WAIT:-60}"
+    done
+    loop_speed=$(probe_speed "$LONG_MODEL")
+    base_speed=$(probe_speed "$LONG_BASELINE")
+    if [ "${loop_speed:-0}" -le 0 ] || [ "${base_speed:-0}" -le 0 ] || [ "$(probe_conditions)" != "$state" ]; then
+      log "equal time: no usable probe ($loop_speed, $base_speed, $state then $(probe_conditions)); put off to the end"
+      return 0
+    fi
     steps=$("$PY" -c "print(round(1526 * $base_speed / $loop_speed))")
-    printf 'EQUAL_TIME_SPEEDS=%s/%s\nEQUAL_TIME_STEPS=%s\n' "$loop_speed" "$base_speed" "$steps" >> "$WP/choices.env"
-    log "equal time: looped $loop_speed tokens/s, baseline $base_speed tokens/s; baseline gets $steps steps"
-  else
-    log "equal time: speed probe failed ($loop_speed, $base_speed), see $WP/probe-speed.log; skipped"
-    printf 'EQUAL_TIME_STEPS=0\n' >> "$WP/choices.env"
+    printf 'EQUAL_TIME_PROFILE=%s\nEQUAL_TIME_SPEEDS=%s/%s\nEQUAL_TIME_STEPS=%s\n' \
+      "$state" "$loop_speed" "$base_speed" "$steps" >> "$WP/choices.env"
+    log "equal time: looped $loop_speed tokens/s, baseline $base_speed tokens/s ($state); baseline gets $steps steps"
   fi
-fi
-# shellcheck disable=SC1091
-source "$WP/choices.env"
-if [ "${EQUAL_TIME_STEPS:-0}" -gt 0 ]; then
-  config=$WP/configs/pretrain-time-baseline.toml
+  # shellcheck disable=SC1091
+  source "$WP/choices.env"
   if [ ! -e runs/wp-time-baseline/latest.json ]; then
     make_pretrain configs/whitepaper/pretrain-50m-noloop.toml "$config" "$LONG_BASELINE" runs/wp-time-baseline
     sed -i -e "s|^data_dir = .*|data_dir = \"$MIX500\"|" -e 's|^val_loops = .*|val_loops = [1]|' \
@@ -574,9 +616,10 @@ if [ "${EQUAL_TIME_STEPS:-0}" -gt 0 ]; then
     && (bench quick-wp-time-baseline runs/wp-time-baseline 1 --bench-dir "$QUICK"); then
     report
   else
-    log "wp-time-baseline: skipped after failures"
+    log "wp-time-baseline: not finished; tried again at the end"
   fi
-fi
+}
+equal_time 60
 
 # 4. The 500M runs: the single-pass baseline first, as a rehearsal of the recipe over a
 # full schedule and a reference curve, then the looped model.
@@ -641,6 +684,9 @@ if [ "$LONG_BASELINE_STAGE" != wp-noloop ]; then
   variant wp-long-noloop-s7 "$LONG_BASELINE" 1 7
 fi
 report
+
+# The equal-time control, if it could not run or finish earlier.
+equal_time 0
 
 # 8. The recipe ablations, if they did not run before the 500M runs.
 ablations
