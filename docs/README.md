@@ -38,6 +38,7 @@ Start with the first two. The rest are reference.
 | `scripts/whitepaper.sh` | The whole whitepaper pipeline. Resumable. |
 | `scripts/pause_all.sh`, then `scripts/resume_all.sh` | Stop the pipeline, the CPU jobs, and the thermal guard before a reboot or closing the laptop, and start them again after. Training resumes from its last checkpoint. |
 | `scripts/thermal_guard.sh start` | Pauses the CPU jobs when the laptop overheats and clocks its CPU down, which otherwise halves training speed, or runs on battery; resumes them when it cools or is plugged in. At 20% battery it stops everything cleanly with `scripts/pause_all.sh`. |
+| `scripts/audit_paper.py` | Checks every cell of the paper's results tables against the result files. Fails on a mismatch and on any cell it cannot check. |
 | `scripts/whitepaper_report.py` | Rebuilds `runs/whitepaper/results.md` and its figures. |
 | `scripts/weight_study.sh <checkpoint> <loops> <name>` | Attribution, perturbation, and edit studies for one checkpoint, on the CPU. |
 | `scripts/jobs.sh add <name> -- <command>` then `scripts/jobs.sh work 3` | A queue for CPU experiments, a few at a time beside GPU training. |
