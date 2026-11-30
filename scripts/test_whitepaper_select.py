@@ -152,6 +152,49 @@ def test_the_no_loop_twin_runs_once_with_a_variable_count():
     assert "fixed_loops=false" in twin and "loop_count_max=1" in twin and "state_norm=true" in twin
 
 
+def sweep(losses):
+    """The rates rule 7 trains, in order, and the one it picks, given each rate's loss."""
+    scored = {"6e-4": losses["6e-4"]}
+    select.sweep_loss = lambda model, rate: scored.get(rate)
+    ran = []
+    while True:
+        rate, best = select.sweep_next("loop")
+        if best is not None:
+            return ran, best
+        ran.append(rate)
+        scored[rate] = losses[rate]
+
+
+def test_the_sweep_always_trains_two_more_rates_and_stops_when_the_best_is_inside():
+    assert sweep({"6e-4": 4.1, "1.2e-3": 3.9, "2.4e-3": 4.0}) == (["1.2e-3", "2.4e-3"], "1.2e-3")
+    assert sweep({"6e-4": 3.8, "1.2e-3": 3.9, "2.4e-3": 4.0}) == (["1.2e-3", "2.4e-3"], "6e-4")
+
+
+def test_the_sweep_goes_on_while_the_best_rate_is_the_highest_tried():
+    up = {"6e-4": 4.1, "1.2e-3": 3.9, "2.4e-3": 3.7, "4.8e-3": 3.6, "9.6e-3": 3.5}
+    assert sweep(up) == (["1.2e-3", "2.4e-3", "4.8e-3", "9.6e-3"], "9.6e-3")
+    assert sweep({**up, "4.8e-3": 3.8}) == (["1.2e-3", "2.4e-3", "4.8e-3"], "2.4e-3")
+
+
+def test_a_diverged_run_is_the_worst_and_never_the_best():
+    worst = float("inf")
+    assert sweep({"6e-4": 4.1, "1.2e-3": 3.9, "2.4e-3": worst}) == (["1.2e-3", "2.4e-3"], "1.2e-3")
+    assert sweep({"6e-4": 4.1, "1.2e-3": worst, "2.4e-3": worst})[1] == "6e-4"
+
+
+def test_a_diverged_or_missing_report_is_told_apart(tmp=None):
+    import tempfile
+    spec.loader.exec_module(select)
+    with tempfile.TemporaryDirectory() as folder:
+        select.BENCH = Path(folder)
+        for rate, text in (("1.2e-3", '{"loss": {"r1": null}}'), ("2.4e-3", '{"loss": {"r1": NaN, "r4": 3.5}}')):
+            (Path(folder) / f"val-wp-lr-loop-{rate}.json").write_text(text)
+        assert select.sweep_loss("loop", "1.2e-3") == float("inf")
+        assert select.sweep_loss("loop", "2.4e-3") == 3.5
+        assert select.sweep_loss("loop", "4.8e-3") is None
+    spec.loader.exec_module(select)
+
+
 if __name__ == "__main__":
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:
