@@ -298,6 +298,51 @@ def sweep_next(model: str):
     return None, min(scored, key=scored.get)
 
 
+# Rule 8: two checks between the sweep and the 500M runs.
+HORIZON_FACTORS = [0.5, 1.0, 2.0, 4.0]
+
+
+def choice(name: str) -> str:
+    path = ROOT / "runs" / "whitepaper" / "choices.env"
+    for line in path.read_text().splitlines() if path.exists() else []:
+        if line.startswith(name + "="):
+            return line.split("=", 1)[1].strip().strip("'")
+    return ""
+
+
+def stage_loss(stage: str):
+    """As sweep_loss, for any stage."""
+    try:
+        values = json.loads((BENCH / f"val-{stage}.json").read_text())["loss"].values()
+    except (OSError, ValueError):
+        return None
+    finite = [value for value in values if isinstance(value, (int, float)) and math.isfinite(value)]
+    return min(finite) if finite else math.inf
+
+
+def horizon_next(best_rate: str):
+    """(stage, rate) of the next short run, or (None, divisor of both 50M rates at 500M)."""
+    scored = {}
+    for factor in HORIZON_FACTORS:
+        rate = f"{float(best_rate) * factor:.1e}"
+        stage = f"wp-hz-{rate}"
+        value = stage_loss(stage)
+        if value is None:
+            return stage, rate
+        scored[factor] = value
+    best = min(scored, key=scored.get)
+    return None, "3" if best >= 2.0 and math.isfinite(scored[best]) else "1"
+
+
+def beta2_choice(model: str, first_stage: str):
+    """The stage still to run, or (None, beta2) once it has a result."""
+    stage = f"wp-b2-{model}"
+    value = stage_loss(stage)
+    if value is None:
+        return stage, None
+    return None, "0.997" if value <= stage_loss(first_stage) - 0.02 else "0.95"
+
+
 def read_base() -> list[str]:
     path = ROOT / "runs" / "whitepaper" / "choices.env"
     try:
@@ -338,6 +383,13 @@ def main() -> None:
         model = sys.argv[2]
         rate, best = sweep_next(model)
         print("run" if best is None else "best", model, sweep_stage(model, best or rate), best or rate)
+    elif command == "horizon":
+        stage, answer = horizon_next(choice("SWEEP_BASE_LR"))
+        print("run" if stage else "best", stage or "-", answer)
+    elif command == "beta2":
+        model = sys.argv[2]
+        stage, answer = beta2_choice(model, choice(f"SWEEP_{model.upper()}_STAGE"))
+        print("run" if stage else "best", stage or "-", answer or "-")
     elif command == "final":
         settings, stage, notes = final_choice(read_base())
         print(f"R2_SETTINGS='{' '.join(settings)}'")

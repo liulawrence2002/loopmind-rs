@@ -195,6 +195,38 @@ def test_a_diverged_or_missing_report_is_told_apart(tmp=None):
     spec.loader.exec_module(select)
 
 
+def horizon(losses):
+    """Rule 8's length check at a 50M best rate of 1.2e-3, given the loss at each rate."""
+    scored = {}
+    select.stage_loss = scored.get
+    ran = []
+    while True:
+        stage, answer = select.horizon_next("1.2e-3")
+        if stage is None:
+            return ran, answer
+        ran.append(answer)
+        scored[stage] = losses[answer]
+
+
+def test_the_length_check_trains_four_rates_and_divides_only_if_a_doubling_wins():
+    rates = ["6.0e-04", "1.2e-03", "2.4e-03", "4.8e-03"]
+    assert horizon(dict(zip(rates, [5.0, 4.9, 4.8, 4.95]))) == (rates, "3")
+    assert horizon(dict(zip(rates, [5.0, 4.9, 4.8, 4.7])))[1] == "3"
+    assert horizon(dict(zip(rates, [5.0, 4.8, 4.9, 5.1])))[1] == "1"
+    assert horizon(dict(zip(rates, [4.7, 4.8, 4.9, 5.1])))[1] == "1"
+    worst = float("inf")
+    assert horizon(dict(zip(rates, [worst] * 4)))[1] == "1"
+
+
+def test_beta2_is_adopted_only_past_its_threshold_and_never_when_the_run_diverged():
+    for value, want in ((3.97, "0.997"), (3.98, "0.997"), (3.981, "0.95"), (4.1, "0.95"), (float("inf"), "0.95")):
+        select.stage_loss = {"wp-b2-loop": value, "first": 4.0}.get
+        assert select.beta2_choice("loop", "first") == (None, want), value
+    select.stage_loss = {"first": 4.0}.get
+    assert select.beta2_choice("loop", "first") == ("wp-b2-loop", None)
+    spec.loader.exec_module(select)
+
+
 if __name__ == "__main__":
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:
