@@ -22,7 +22,7 @@ Results so far, at 50M tokens and one training run per model unless noted:
 - **Looping more than in training does not help.** Loss is lowest at the training mean and rises slowly past it; with the normalized state it is 0.073 above its best at eight times the training mean.
 - **Nothing else tried helped the normalized model.** A fixed loop count made it worse (4.205), eight active experts instead of two made no difference (4.090), soft routing (4.139), sampled routing in training (4.176), and a loss on an earlier pass (4.112) were all worse, and averaging the balance loss over passes made no difference (4.092). The plain recipe published for small looped models reached 4.221 at 4 loops and 4.128 at 2.
 
-**[pending: the remaining 50M variants, the 500M runs, and the tuned models.]**
+**[pending: learning curves and the tuned models.]** At 500M tokens the state-normalized looped model reaches held-out **2.912** at `r = 4` against the no-recurrence baseline's **2.983** at `r = 1` (lead **0.071**). Benchmark mean peaks at **38.7%** (`r = 4`) against the baseline's **38.2%**; BLiMP **69.2%** against **66.8%**. The mean lead is half a point on tasks that are still near chance outside BLiMP and a few others; the easy-question set does not rise with `r`.
 
 ## 1. Introduction
 
@@ -189,11 +189,15 @@ A second control was added the same day, after the soft-routing run: the state-n
 
 Rule 7 was added on 2026-11-29 at 22:36, after rule 6's result and after the 500M baseline had run for about 50 minutes at 6e-4 (step 3,000 of 15,259, training loss 3.40 at that step). That run was stopped and kept. It is resumed if the sweep picks 6e-4 for the baseline, and otherwise not used. What was known: the equal-time run showed that the 50M runs were limited by their learning rate. What was not known: which model gains more from a higher one. The sweep gives both models the same number of tries. It does not revisit round two: which looped variant is best at a higher rate stays untested. The best rate at 50M tokens may also not be the best at 500M, where the schedule is ten times longer.
 
+**Rule 7's outcome** (2026-11-30): baseline best **4.8e-3 → 3.654**; looped best **2.4e-3 → 3.637** (BLiMP 59.3/60.6/60.9% at that rate). The looped lead is 0.017, short of the 0.03 bar, so neither "lead" nor "trail" is claimed at 50M under this rule. The stopped 6e-4 500M baseline is not resumed.
+
 8. **Two checks between the sweep and the 500M runs.**
    - *Rate against length.* The single-pass model trains on 12.5M tokens (382 steps, 100 of them warmup as everywhere) at half, one, two and four times its best rate from rule 7. If its best rate there is at least twice its best at 50M tokens, the best rate falls as runs get longer, and both 500M runs use a third of their own 50M rate. Otherwise they use it unchanged.
    - *The second-moment average.* Each model trains once more on 50M tokens at its own best rate with AdamW's `beta2` at 0.997, where every run so far used 0.95. A model's 500M run uses 0.997 only if that lowers its best held-out loss by at least 0.02.
 
 Rule 8 was added on 2026-11-29 at 23:01, during rule 7's first run. What was known: the training loss of that run up to step 1,000, which was well below the 6e-4 run's, and no held-out loss. Published studies report that the best rate falls with run length (Mlodozeniec et al., 2025, arXiv 2512.22382; about the inverse square root, so a third for ten times the steps), and that at this batch size a `beta2` of 0.95 is too low (Marek et al., 2025, arXiv 2507.07101; read off a chart, for 30M parameters and 600M tokens). Neither was measured at 10M parameters, so both are tested here. Limits, known in advance: the rates are a factor of two apart and each is one seed; the length check is run on the single-pass model only and its answer applied to both; the two settings are chosen one after the other, though they may interact; and 100 warmup steps are a larger share of a short run.
+
+**Rule 8's outcome** (2026-11-30): horizon best at 1× (4.8e-3 → 4.790) → **`LR500_DIVISOR=1`**. Beta2 0.997 lost for both models (base 3.726 vs 3.654; loop 3.680 vs 3.637) → both keep **0.95**.
 
 **Rule 6's outcome** (2026-11-29, 21:45): the equal-time baseline scored 3.507 against the looped model's 4.089. The loop loses by 0.582, far past the threshold ([Section 5.2](#52-looping-at-equal-parameters)).
 
@@ -387,7 +391,9 @@ Held-out loss at 50M tokens, on the full validation split:
 
 ### 5.6 500M tokens
 
-**[pending]** LoopMind against no recurrence at 500M tokens: held-out loss by `r`, benchmarks, and learning curves in loss (every 8M tokens) and in benchmarks (every 49M).
+**Baseline (no recurrence), finished.** Peak LR 4.8e-3, beta2 0.95, micro-batch 1. Train loss 2.989. Held-out on 960 sequences of the 500M mix: **r1 2.983**. Benchmark mean **38.2%** (BLiMP **66.8%**); easy-question set **36.5%**.
+
+**LoopMind (state_norm), finished.** Peak LR 2.4e-3, beta2 0.95. Train loss 3.024. Held-out on 960 sequences: r1 **3.087**, r2 2.955, **r4 2.912**, r8 2.918, r16 2.926, r32 2.929. Best (`r4`) is **0.071** below the baseline's r1 **2.983** (clears the 0.03 bar). Benchmark mean by `r`: r1 37.8%, r2 38.6%, **r4 38.7%**, r8 38.5%, r16 38.5%, r32 38.5% (best **38.7%** vs baseline **38.2%**). BLiMP by `r`: r1 65.6%, r2 68.5%, **r4 69.2%**, r8 69.2%, r16 69.1%, r32 68.9% (vs baseline **66.8%**). Easy-question set: r1 **37.0%**, r2 36.0%, r4 35.2%, r8 33.2%, r16 34.5%, r32 34.2% (baseline **36.5%** at r1). Mean and BLiMP both peak near the training mean; the easy set does not improve past `r = 1`. Learning curves from checkpoints are in progress.
 
 ### 5.7 Seed spread
 

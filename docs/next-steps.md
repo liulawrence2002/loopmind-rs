@@ -36,10 +36,11 @@ The other open questions are still being measured: the 10-layer model with disti
 | Do routing flips hold training back? | soft routing, with no hard cut | 4.139, worse than hard routing. |
 | Does the plain published recipe do better? | no re-injection, halved residuals, fixed 4 loops | 4.221, the worst looped model so far. |
 
-Still to come in round two: the plain recipe at 2 loops, a loss on earlier passes, sampled routing, and the averaged balance loss. As it stands, the 500M runs will use state normalization alone.
+**Third update, 2026-11-29 evening.** Round two finished. The remaining variants did not beat state normalization: plain recipe at 2 loops 4.128, deep supervision 4.112, sampled routing 4.176, averaged balance loss 4.092. The rules chose state normalization alone for the long runs, against the plain single-pass baseline.
 
-Three things from the fairness checks below remain open and are not settled by any of this:
-- **Equal time: answered, against the loop.** Given the looped model's training time, the single-pass model reaches 3.507 against 4.089. The same run showed that the 50M runs' learning rate was too low ([whitepaper.md, Section 5.2](whitepaper.md#52-looping-at-equal-parameters)); a sweep over both models is the next thing to do.
+Three fairness checks from below, with where they stand now:
+- **Equal time: answered, against the loop.** Given the looped model's training time, the single-pass model reaches 3.507 against 4.089.
+- **Rules 7–8 done.** Single-pass best **4.8e-3 → 3.654**; looped best **2.4e-3 → 3.637**. **`LR500_DIVISOR=1`**; both **`beta2=0.95`**. **`wp-500m-noloop` finished** (held-out **2.983**, BLiMP **66.8%**, mean **38.2%**, quick **36.5%**). **`wp-500m-loop` finished**: held-out best **r4 2.912** (lead **0.071**); bench mean **38.7%** at r4 (r1 37.8 … r32 38.5); BLiMP **69.2%** at r4 (r1 65.6 … r32 68.9); quick best **37.0%** at r1 (falls with `r`). Learning curves **paused for reboot** mid `curve-loop-4500` (loop/noloop 1500+3000 done); resume with `scripts/resume_all.sh`, then SFT.
 - **The looped model's own seed spread.** Only the no-loop model has two seeds (0.003 apart).
 - **Whether the experts earn their parameters.** No model with an ordinary feed-forward core has been trained.
 
