@@ -9,7 +9,7 @@ All times are Eastern (UTC-5). Commit hashes are those on `main`; both pull requ
 - **As first designed, looping lost.** At 50M tokens, LoopMind at its best loop count reached a held-out loss of 4.200. The same 9.9M parameters run once reached 4.138 and trained 2.2 times faster.
 - **One change reversed that, and the gain belongs to the loop.** Normalizing the state after the input is added back (256 parameters) gave 4.089. The same normalized model trained to run once scored 4.179. Two seeds of the single-pass model differ by 0.003, so the selection threshold is 0.03.
 - **Nothing else has helped.** Of eight round-two variants finished so far, none beat state normalization alone. Fixed loops, eight active experts, soft routing, the published plain recipe at 4 and 2 loops, and deep supervision were level or worse. An unshared 30M-parameter model at the same compute per token is still better (3.991). No model gains from looping beyond its training mean.
-- **Every choice is made by a written rule, and every change to a rule is disclosed.** Rules were added or revised nine times in two days ([Section 8](#8-decision-log)). Each change came before the runs it decides, with one partial exception: the first ablation rule was replaced after the state-norm run's half-finished curve had been seen. The paper records when and why for each. No 500M run has started.
+- **Every choice is made by a written rule, and every change to a rule is disclosed.** Rules were added or revised nine times in two days ([Section 8](#8-decision-log)). Each change came before the runs it decides, with one partial exception: the first ablation rule was replaced after the state-norm run's half-finished curve had been seen. The paper records when and why for each. The 500M single-pass baseline finished 2026-11-30 (held-out 2.983); the looped 500M run follows.
 
 ## Terms used below
 
@@ -285,7 +285,9 @@ The rules as they stand are in [whitepaper.md, Section 4.6](../whitepaper.md#46-
 | 4. Round two: `T = max(0.03, 2d)`; 8 experts if lower at all; soft or sampled routing, plain recipe, deep supervision, averaged balance each by T; a lead must hold at steps 1,000 and 1,500 without halving; 2 plain loops unless 4 better by T; an untrained combination gets one more run, kept within 0.01 of the best single | 11-28 22:38 / 22:50 | as above; no round-two run | three additions, none changing a threshold: the **base control** (11-29 05:21, after top-8 finished, before any other variant); **what the control decides** (05:55, written at the control's step ~700, before reading it: drop fixed loops if it is more than 0.01 worse than state norm; keep 8 experts only if top-8 beat the control); the **width refinement** (06:49, after the control scored 4.205 and before any later variant: retest top-8 on the new base and keep 8 experts only if it beats state norm alone) | `d = 0.003`, `T = 0.03`; fixed loops dropped; 2 experts kept (4.090 against 4.089); nothing adopted through deep supervision |
 | Second control: the state-norm model run once | 11-29 10:16 (`8d7db18`), pipeline 10:37 | soft routing done; the looped model's lead might belong to the norm | changes no rule; the chosen model's twin is now trained at 50M before the 500M runs | 11:09: 4.179; the lead belongs to the loop |
 | 5. Long runs | 11-28 12:07: 500M LoopMind, then no recurrence. 11-28 22:50: the chosen model's twin first, then the looped model | 12:07: nothing trained; 22:50: the review's reasons (rehearse the recipe over a full schedule, a reference curve) | **revised** 11-29 13:12 (`f6fa45f`): the baseline is the stronger at 50M of the twin and the plain no-recurrence model. The twin of the likely choice scored 4.179 against 4.138. Before any 500M run; can only make the comparison harder for the loop | not yet applied; on current numbers the baseline is the plain no-recurrence model |
-| 6. Equal training time: the loop is the better use of time only if it beats a time-matched single-pass run by T; loses by T, the paper says so; otherwise a tie | 11-29 13:48 (`80249d8`) | the loop led by 0.049 at equal tokens; nothing known at equal time | `9db4f3c` (13:49) removed an unmeasured step ratio from the paper | not yet run |
+| 6. Equal training time: the loop is the better use of time only if it beats a time-matched single-pass run by T; loses by T, the paper says so; otherwise a tie | 11-29 13:48 (`80249d8`) | the loop led by 0.049 at equal tokens; nothing known at equal time | `9db4f3c` (13:49) removed an unmeasured step ratio from the paper | 11-29 21:45: baseline 3.507 against 4.089; the loop loses by 0.582 |
+| 7. Learning-rate sweep of both 500M candidates at 50M tokens (1.2e-3, 2.4e-3 beside 6e-4; double while best is at the highest rate, up to 9.6e-3); each 500M run uses its own best | 11-29 22:36 | equal-time showed the 50M rate was too low; 500M baseline had run ~50 min at 6e-4 and was stopped | none yet | **done**: baseline best **4.8e-3 → 3.654**; looped best **2.4e-3 → 3.637** |
+| 8. Between the sweep and 500M: short horizon rate check on the single-pass model, and a `beta2=0.997` check on each model | 11-29 23:01 | rule 7's first run under way; published work suggests best rate falls with length and that `beta2` 0.95 is low at this batch | none yet | **done**: divisor **1**; both **beta2=0.95**; 500M starting |
 | Micro-batch: 2 or 4 sequences per pass only if at least 10% faster | 11-29 02:25 (`1e8d1c5`) | the review's point that the GPU read 23% busy | none | 03:52: batch of 1 |
 | Second seeds | 11-28 12:07: the original 50M pair | nothing trained | 11-29 02:25: the no-recurrence seed moved early to set T. 05:18: the stage follows the chosen model and its twin. With rule 5 revised, the baseline's second seed (`wp-noloop-s7`) already exists | the looped model's second seed is still to run |
 
@@ -332,16 +334,50 @@ If the remaining variant does not beat 4.089 by 0.03 with its lead holding, the 
 
 **Sampled routing** finished at 16:17 and scored 4.176 at 16:20, behind state norm at steps 1,000 and 1,500 as well. The averaged balance loss finished at 17:55 level with state norm (4.092), so it is not adopted either. The top-8 model run once finished at 18:31 (4.161); it is descriptive and decides nothing. Round two is complete.
 
-**The choice, recorded at 18:31:40** in `runs/whitepaper/choices.env`: `R2_SETTINGS='state_norm=true'`, trained as `wp-abl-statenorm`; the 500M baseline is `wp-noloop` (4.138 against the twin's 4.179). The pipeline was then stopped for a reboot (`scripts/pause_all.sh`, 18:35) and resumes at the equal-time control. See [handoff.md](../../handoff.md).
+**The choice, recorded at 18:31:40** in `runs/whitepaper/choices.env`: `R2_SETTINGS='state_norm=true'`, trained as `wp-abl-statenorm`; the 500M baseline is `wp-noloop` (4.138 against the twin's 4.179). The pipeline was then stopped for a reboot (`scripts/pause_all.sh`, 18:35) and resumed at the equal-time control. See [handoff.md](../../handoff.md).
 
-**Planned order of what remains** (`scripts/whitepaper.sh`; times are the session's estimates at 15:41, before any delay from heat or a suspend):
+**Update, 2026-11-30 ~00:00.** Rule 6 finished: equal-time baseline 3.507 against 4.089. That run also showed the 50M learning rate was too low, so rules 7 and 8 were written before further long runs. A 500M baseline start at 6e-4 was stopped and kept (`runs/wp-500m-noloop.stopped-6e-4`); it resumes only if the sweep picks 6e-4. The pipeline is in the rule-7 sweep: single-pass 1.2e-3 → 3.797, 2.4e-3 → 3.666, and 4.8e-3 training; the looped model still has only its 6e-4 point.
 
-1. The averaged balance loss on the state-norm base (`wp-r2b-balance`), then top-8 with state norm run once (`wp-r2-w8-noloop`, what the loop adds at that width). Then the long-run choice and the baseline choice, about 18:20.
-2. Rule 6: back-to-back speed probes of the looped model and the baseline, then the baseline trained for the matching number of steps on the 500M build and scored on the 50M split (`wp-time-baseline`), about 19:45.
-3. The 500M baseline (`wp-500m-noloop`), with its own micro-batch probe, about 01:00 on 11-30.
-4. The 500M looped model (`runs/pretrain-500m`), about 13:30 on 11-30. Both 500M models get held-out loss on 960 sequences of the 500M split, the eight benchmarks, and the easy set.
-5. Learning curves from every 6th checkpoint (about 49M tokens apart): benchmarks at `r` = 1, 4, 8 for the looped model and `r = 1` for the baseline.
-6. SFT of both 500M models on the quick-question mix, then on the general chat mix. Each tuned model gets the FABLE eval, the benchmarks, and the easy set in plain and chat format with generated answers.
-7. Second seed: the chosen looped model at seed 7 at 50M tokens (`wp-long-s7`). The baseline's second seed already exists if it is the plain no-recurrence model.
+**Update, 2026-11-30 ~02:09.** Single-pass sweep finished (best **4.8e-3 → 3.654**). Looped: 6e-4 → 4.089, 1.2e-3 → **3.848** (BLiMP 57.4% at r4); `wp-lr-loop-2.4e-3` is training.
 
-**Still open**, as listed in next-steps.md: equal training time (rule 6, step 2 above); the looped model's own seed spread (step 7); and whether the experts earn their 6.3M parameters, which no planned run tests.
+**Update, 2026-11-30 ~03:26.** Looped 2.4e-3 finished: best held-out **3.637 at r4** (r1 3.786, r2 3.667, r4 3.637, r8 3.644, r16 3.648; BLiMP 59.3/60.6/60.9%). Beats prior looped 3.848 (−0.211); 0.017 under single-pass 3.654 (short of the 0.03 lead bar). Pipeline auto-started `wp-lr-loop-4.8e-3`.
+
+**Update, 2026-11-30 ~04:40.** Looped **4.8e-3 → 4.112** at r4 (r1 4.214, r2 4.123, r4 4.112, r8 4.113, r16 4.113) — worse than 3.637 by 0.475; no 9.6e-3. Rule 7 complete: baseline best **4.8e-3**, looped best **2.4e-3**. BLiMP on 4.8e-3, then rule 8.
+
+**Update, 2026-11-30 ~04:44.** Rule 7 BLiMP for looped 4.8e-3: 56.7/57.9/58.2%. Choices recorded (`SWEEP_LOOP_LR=2.4e-3`, `SWEEP_BASE_LR=4.8e-3`). Rule 8 started: **`wp-hz-2.4e-03`** training (short-horizon rate check).
+
+**Update, 2026-11-30 ~04:52.** Short-horizon **2.4e-3 → 4.833** (r1, 12.5M tokens). BLiMP wrapping; next **`wp-hz-4.8e-03`**.
+
+**Update, 2026-11-30 ~05:00.** Short-horizon **4.8e-3 → 4.790** (beats 4.833). Best still at highest rate → **`wp-hz-9.6e-03`** next.
+
+**Update, 2026-11-30 ~05:09.** Short-horizon **9.6e-3 → 4.867** (worse than 4.790). Horizon still runs the last factor (**1.9e-2**); if 4.8e-3 stays best, `LR500_DIVISOR=1`.
+
+**Update, 2026-11-30 ~05:17.** Short-horizon **1.9e-2 → 5.444**. Horizon complete; best factor is 1× → **`LR500_DIVISOR=1`**. Next: `beta2=0.997` checks.
+
+**Update, 2026-11-30 ~05:18.** `LR500_DIVISOR=1` written. **`wp-b2-base`** training (4.8e-3, beta2=0.997, full 50M). Then `wp-b2-loop`.
+
+**Update, 2026-11-30 ~05:50.** **`wp-b2-base` → 3.726** (vs baseline 3.654). Keep **`beta2=0.95`** for baseline. Next: `wp-b2-loop`.
+
+**Update, 2026-11-30 ~05:51.** **`BETA2_BASE=0.95`** written. **`wp-b2-loop`** training (2.4e-3, beta2=0.997). Needs ≤3.617 to adopt 0.997.
+
+**Update, 2026-11-30 ~07:05.** **`wp-b2-loop` → 3.680** at r4 (r1 3.824, r2 3.708, r4 3.680, r8 3.687, r16 3.690). Keep **`beta2=0.95`**. Rule 8 complete after BLiMP; 500M next.
+
+**Update, 2026-11-30 ~07:09.** **`BETA2_LOOP=0.95`** written (BLiMP 59.7/61.1/61.7%). Rule 8 complete. **`wp-500m-noloop` training** (LR 4.8e-3, beta2 0.95, micro-batch 1, ~4.3 h ETA); looped 500M follows at 2.4e-3 / beta2 0.95.
+
+**Update, 2026-11-30 ~11:28.** **`wp-500m-noloop` finished** (15,259 steps, train loss 2.989). Held-out **r1 2.983**. Bench mean **38.2%** (BLiMP **66.8%**); quick **36.5%**.
+
+**Update, 2026-11-30 ~11:31.** Auto-chain confirmed: **`wp-500m-loop` training** (`runs/pretrain-500m`, LR 2.4e-3, beta2 0.95, micro-batch 1, ~11 h ETA).
+
+**Update, 2026-11-30 ~23:02.** **`wp-500m-loop` final held-out**: r1 **3.087**, r2 2.955, **r4 2.912**, r8 2.918, r16 2.926, r32 2.929 (train loss 3.024). Best beats baseline r1 **2.983** by **0.071**. Full benches (`r` = 1..32) running; then curves and SFT.
+
+**Update, 2026-12-01 ~00:17.** **`wp-500m-loop` benches done.** Mean: r1 37.8%, r2 38.6%, **r4 38.7%**, r8 38.5%, r16 38.5%, r32 38.5% (vs baseline **38.2%**). BLiMP: r1 65.6%, r2 68.5%, **r4 69.2%**, r8 69.2%, r16 69.1%, r32 68.9% (vs baseline **66.8%**). Quick: r1 **37.0%**, r2 36.0%, r4 35.2%, r8 33.2%, r16 34.5%, r32 34.2% (vs baseline **36.5%**). Pipeline auto-started learning curves (`curve-loop-1500`); SFT follows.
+
+**Planned order of what remains** (`scripts/whitepaper.sh`):
+
+1. ~~Finish rule 7~~ and ~~rule 8~~ (done 2026-11-30).
+2. ~~The 500M baseline (`wp-500m-noloop`)~~ (done: val **2.983**, BLiMP **66.8%**, mean **38.2%**); ~~the 500M looped model (`runs/pretrain-500m`)~~ (done: held-out best **r4 2.912**, mean **38.7%**, BLiMP **69.2%**, quick best **37.0%** at r1).
+4. Learning curves from every 6th checkpoint (about 49M tokens apart): benchmarks at `r` = 1, 4, 8 for the looped model and `r = 1` for the baseline — **in progress** (`curve-loop-3000`; 1500 pair done).
+5. SFT of both 500M models on the quick-question mix, then on the general chat mix. Each tuned model gets the FABLE eval, the benchmarks, and the easy set in plain and chat format with generated answers.
+6. Second seed: the chosen looped model at seed 7 at 50M tokens (`wp-long-s7`). The baseline's second seed already exists if it is the plain no-recurrence model.
+
+**Still open**, as listed in next-steps.md: learning curves and SFT; the looped model's own seed spread; and whether the experts earn their 6.3M parameters, which no planned run tests.

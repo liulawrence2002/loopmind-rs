@@ -27,8 +27,10 @@ Read chapter 2 first for the science, chapter 1 for how the system came to be, c
 | 11-29, early morning | State normalization reverses the result: 4.089. Round two designed from a literature review and an independent review. `main` cleaned up (#10). |
 | 11-29, morning to afternoon | Round two. Controls added and disclosed: fixed loops plus state norm fail together (4.205); width makes no difference (4.090); the state-norm model run once scores 4.179, so the gain belongs to the loop. Soft routing, the plain recipe and deep supervision do not beat 4.089. Quick-answer fine-tuning data, chat-format scoring, an equal-training-time control, and a stronger 500M baseline. A thermal guard and pause/resume scripts. #11 merged. |
 | 11-29, evening | Round two ends: sampled routing (4.176) and the averaged balance loss (4.092) are not adopted, so the rules choose state normalization alone for 500M, against the plain single-pass baseline. A battery-aware guard, `handoff.md`, and #12 merged. Paused for a reboot at 18:35. |
-| 11-29, night | The equal-time control: the single-pass model wins, 3.507 against 4.089. It also showed that the 50M learning rate was too low for every model, so the 50M rankings are provisional. Several overstated claims corrected; an auditor for the paper's tables. |
-| Next | The 500M baseline and looped runs, fine-tuning on two mixes, evaluations, the second seed. |
+| 11-29, night | The equal-time control: the single-pass model wins, 3.507 against 4.089. It also showed that the 50M learning rate was too low for every model, so the 50M rankings are provisional. Several overstated claims corrected; an auditor for the paper's tables. Rules 7 and 8 added: a learning-rate sweep of both 500M candidates at 50M tokens, then a short horizon check and a `beta2` check before the long runs. |
+| 11-30 | Rules 7–8 finished: baseline 4.8e-3 / looped 2.4e-3, `LR500_DIVISOR=1`, both beta2 0.95. 500M baseline done (held-out 2.983, BLiMP 66.8%, mean 38.2%). Looped 500M held-out best **r4 2.912** (lead 0.071); benches overnight. |
+| 12-01 | Looped 500M benches done: mean **38.7%** / BLiMP **69.2%** at r4 (vs baseline 38.2% / 66.8%); quick peaks 37.0% at r1. Learning curves started; **paused** mid `curve-loop-4500` for reboot. |
+| Next | After reboot: `scripts/resume_all.sh`, finish learning curves, then SFT on two mixes, evaluations, and the second seed. |
 
 ## Conventions
 
